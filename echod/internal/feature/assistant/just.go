@@ -20,7 +20,7 @@ func justTools() []tool {
 	if !config.Get().Realtime.JustAI() {
 		return nil
 	}
-	return append(musicButtons(), recipeTools()...)
+	return append(append(musicButtons(), recipeTools()...), houseTools()...)
 }
 
 // The device's music, for the tests to stand in for.

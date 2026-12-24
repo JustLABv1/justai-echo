@@ -466,6 +466,8 @@ func KeepOwn(c *Config, from Config) {
 	c.Brain.ReplyPlayer = from.Brain.ReplyPlayer
 	// So are the to-do lists it shows: the kitchen's shopping list, a desk's chores.
 	c.Todo = from.Todo
+	// What voice may do in the house is allowed here, never by a file, and the room is this device's.
+	c.House = from.House
 
 	// Measuring the room, listening for claps and serving the camera: new uses of the microphones and
 	// the camera, each this device's to turn on. The camera's login goes with it (its password is also

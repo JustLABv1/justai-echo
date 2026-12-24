@@ -731,6 +731,7 @@ func (f *Feature) drawTab(ctx context.Context, w http.ResponseWriter, token, tab
 		soundsSection(w, token)
 	case "voice":
 		justAISection(w, token)
+		justHouseSection(w, token)
 		brainSection(w, token)
 		listeningSection(w, token)
 		replyPlayerSection(w, token)
