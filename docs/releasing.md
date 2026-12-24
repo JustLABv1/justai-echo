@@ -1,7 +1,7 @@
 # Making a release of JustAI for Echo
 
 Start the **release** workflow on GitHub with a version such as `v1.2.0`, or push a tag of that name. It takes
-about ten minutes. Every Echo that installs updates by itself has it the next night.
+about five minutes. Do not push to `main` meanwhile: GitHub then refuses to publish what was started before. Every Echo that installs updates by itself has it the next night.
 
 What it does (`tools/justai/release.py`):
 

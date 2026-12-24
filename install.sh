@@ -70,4 +70,5 @@ chmod 755 "$dir/$daemon"
 if [ "$mode" = --yes ]; then
 	say "installing; the Echo restarts by itself. Leave it plugged in"
 fi
-"$dir/$daemon" tools update "$mode"
+# Its log lines start with the date and say nothing to whoever installs; an error does not.
+"$dir/$daemon" tools update "$mode" 2>"$dir/log" || { grep -v '^20[0-9][0-9]/' "$dir/log" >&2; exit 1; }

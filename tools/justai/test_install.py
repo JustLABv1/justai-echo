@@ -13,7 +13,7 @@ SHOW = 'techo5 rootfs v1.6.87 built 2026-12-23T16:49Z, daemon echod version v1.6
 
 
 class Install(unittest.TestCase):
-    def install(self, release, conf='', justai='', kernel='4.9.0', args=(), damaged=False):
+    def install(self, release, conf='', justai='', kernel='4.9.0', args=(), damaged=False, daemon=''):
         with tempfile.TemporaryDirectory() as d:
             for name in ('etc/techo5', 'run', 'bin', 'www'):
                 os.makedirs(os.path.join(d, name))
@@ -31,7 +31,7 @@ class Install(unittest.TestCase):
                 put('etc/justai-release', justai)
             sums = ''
             for key in ('arm', 'arm-spot', 'arm-dot', 'arm-donut', 'arm-cannoli', 'arm-brownie', 'arm-laser', 'arm64-churro'):
-                text = '#!/bin/sh\necho "ran echod-%s $*"\n' % key
+                text = '#!/bin/sh\necho "ran echod-%s $*"\n' % key + daemon + '\n'
                 put('www/echod-' + key, text)
                 sums += '%s  echod-%s\n' % (hashlib.sha256(text.encode()).hexdigest() if not damaged else '0' * 64, key)
             put('www/SHA256SUMS', sums)
@@ -73,6 +73,12 @@ class Install(unittest.TestCase):
             r = self.install(release, conf, kernel=kernel)
             self.assertNotEqual(r.returncode, 0)
             self.assertNotIn('ran', r.stdout)
+
+    def test_a_failure_is_told_without_the_log(self):
+        r = self.install(SHOW, daemon='echo "2026/12/24 INFO noise" >&2; echo "Error: no room" >&2; exit 1')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no room', r.stderr)
+        self.assertNotIn('noise', r.stderr)
 
     def test_a_damaged_download_is_not_run(self):
         r = self.install(SHOW, damaged=True)
