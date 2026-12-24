@@ -823,6 +823,7 @@ func (v *Voice) applyWakeWordSelectionLocked(ids []string, load func(ids []strin
 		if err := config.Set().Wake(slot).Choice(id, addon); err != nil {
 			slog.Error("saving the wake word failed", "slot", slot+1, "err", err)
 		}
+		fitThreshold(slot, id)
 	}
 	// Nothing asked for is "No wake word", which must survive a restart; something asked for and
 	// refused is not, and leaves the start-up default to do its job.

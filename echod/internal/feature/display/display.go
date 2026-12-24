@@ -55,6 +55,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/mute"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/notify"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/page"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/phone"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/portal"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/presence"
@@ -726,6 +727,7 @@ func build() *Display {
 	d.lang = langSelect()
 	voice.Changed.Listen(d.changed)
 	recipe.Changed.Listen(func(struct{}) { d.wake() })
+	page.Changed.Listen(func(struct{}) { d.wake() })
 	voice.SetShownHere(func(heard string) bool { return home.Get().MatchCamera(heard) != "" })
 	media.Get().OnVolume.Listen(d.volumeMoved)
 	home.Get().FollowVolume.Listen(d.followedVolumeHeard)
@@ -1785,7 +1787,7 @@ func (d *Display) gesture(g touch.Gesture) {
 	}
 
 	n, noticeUp := notify.Get().Card()
-	if _, showing := remind.Get().Showing(); showing && !qrUp && !criticalOnTop(noticeUp, n) && g.Kind == touch.Tap &&
+	if _, showing := remind.Get().Showing(); showing && !qrUp && !d.justUp() && !criticalOnTop(noticeUp, n) && g.Kind == touch.Tap &&
 		d.r != nil && image.Pt(g.X, g.Y).In(d.r.reminderBox()) {
 		go remind.Get().Stop()
 		d.wake()

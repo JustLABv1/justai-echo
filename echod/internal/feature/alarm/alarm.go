@@ -747,6 +747,10 @@ func (a *Alarms) isRinging(r *Ring) bool {
 	return a.ringing == r
 }
 
+// Stopped fires when somebody stopped a ringing alarm, with its label: not for a snooze, nor for one that
+// rang its time with nobody there.
+var Stopped hook.Hook[string]
+
 // rang is the bell telling the alarm its ring is over, however that came about.
 func (a *Alarms) rang() {
 	a.mu.Lock()
@@ -769,6 +773,9 @@ func (a *Alarms) rang() {
 	// ends the light a light-only alarm left up as well: the alarm that woke somebody is done with.
 	if r != nil && !r.snoozed {
 		a.dropGlow()
+		if time.Since(r.At) < config.Get().Alarms.RingFor()-time.Second {
+			Stopped.Emit(r.Label)
+		}
 		fireEvent("stopped", r.Key, r.Label, r.At)
 		for _, f := range r.folded {
 			fireEvent("stopped", f.key, f.label, f.at)

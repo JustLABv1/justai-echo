@@ -51,7 +51,13 @@ type todoList struct {
 }
 
 // TodoLists is the lists this device shows, in the order chosen; none is no To-do page.
-func (f *Feature) TodoLists() []string { return config.Get().Todo.Lists }
+// A device paired with JustAI that has none chosen shows all there are, the shopping list first.
+func (f *Feature) TodoLists() []string {
+	if l := config.Get().Todo.Lists; len(l) > 0 || !config.Get().Realtime.JustAI() {
+		return l
+	}
+	return shoppingFirst(f.todoNames(false))
+}
 
 // SetTodoLists chooses the lists this device shows.
 func (f *Feature) SetTodoLists(ids []string) error {
@@ -152,7 +158,7 @@ func (f *Feature) readTodo(entity string) {
 // CompleteTodo marks an item done in Home Assistant and takes it off the screen at once; the list is
 // read again after, so what Home Assistant did is what shows.
 func (f *Feature) CompleteTodo(entity, uid string) error {
-	if !slices.Contains(config.Get().Todo.Lists, entity) {
+	if !slices.Contains(f.TodoLists(), entity) {
 		return errors.New("todo: " + entity + " is not one of this device's lists")
 	}
 	if err := hass.Get().CompleteTodo(entity, uid); err != nil {
@@ -171,7 +177,7 @@ func (f *Feature) CompleteTodo(entity, uid string) error {
 // TodoName is a list's name as Home Assistant shows it, or one made from its entity id until that has
 // been read.
 func (f *Feature) TodoName(entity string) string {
-	if n := f.todoNames(false)[entity]; n != "" {
+	if n := plainName(f.todoNames(false)[entity]); n != "" {
 		return n
 	}
 	return todoNameFrom(entity)
@@ -227,13 +233,16 @@ func (f *Feature) readTodoNames() {
 	}
 }
 
+// listWords are the words around a list's name when it is asked for.
+var listWords = strings.NewReplacer("liste", "", "list", "", "the ", "", "my ", "", "meine ", "", "die ", "")
+
 // pickTodo is the list asked for by name ("shopping", "the shopping list"): the one whose name holds
 // the words, or the only list there is when none was named.
 func pickTodo(asked string, lists []string, name func(string) string) (string, error) {
 	if len(lists) == 0 {
 		return "", errors.New("this device shows no to-do lists")
 	}
-	words := strings.Fields(strings.ToLower(strings.NewReplacer("list", "", "the ", "", "my ", "").Replace(asked)))
+	words := strings.Fields(listWords.Replace(strings.ToLower(asked)))
 	if len(words) == 0 {
 		if len(lists) == 1 {
 			return lists[0], nil
@@ -302,6 +311,9 @@ func (f *Feature) ReadTodoList(list string) (string, []string, error) {
 }
 
 func (f *Feature) pickList(asked string) (string, error) {
+	if hass.Get().Ready() {
+		f.todoNames(true)
+	}
 	lists := f.TodoLists()
 	if len(lists) == 0 {
 		return "", errors.New("this device shows no to-do lists")
@@ -309,6 +321,5 @@ func (f *Feature) pickList(asked string) (string, error) {
 	if !hass.Get().Ready() {
 		return "", errors.New("Home Assistant is not connected")
 	}
-	f.todoNames(true)
 	return pickTodo(asked, lists, f.TodoName)
 }

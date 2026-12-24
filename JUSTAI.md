@@ -12,7 +12,9 @@ TECHO5 is MIT licensed, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Both stay i
   Profile, Voice devices. JustAI then answers every wake word.
 - **Wake word checked twice.** The recording of the wake word goes along with the request, and JustAI
   turns it down if it does not hear the word. The device then goes back to waiting without an answer. The
-  threshold on the device is raised from 0.85 to 0.90 as well.
+  threshold on the device is raised from 0.85 to 0.90 as well, for "Hey Justy" lowered to 0.80.
+- **"Hey Justy"** comes in the program (`lib/wake/justy.go`), so an update over the air brings it too. "Justy" alone
+  woke the device 46 times an hour of talk in tests and is not offered.
 - **No listening after an answer** unless it is turned on for the device in JustAI, or the answer ends with a
   question: that is listened for, 8 seconds.
 - **"Alexa, stopp"** ends the turn without a word. In the first second and a half of an answer the wake word is
@@ -40,6 +42,19 @@ TECHO5 is MIT licensed, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Both stay i
   and steps. "Weiter", "zurück", a swipe or the buttons turn its pages, a step that takes a while offers its
   timer, and the page stays while somebody talks to JustAI. It is put away by "Fertig", or after three hours
   untouched.
+
+- **The house by voice** (`feature/house`, `feature/assistant/house.go`): straight to Home Assistant, not through its
+  MCP server. The model is given the rooms and what is in them, so a light takes one call. What is allowed is kept
+  in `house` in the settings and set on the setup page only.
+- **Lists and calendar** (`feature/home/justlists.go`, `feature/assistant/lists.go`, `lib/justui/pages.go`): all of Home
+  Assistant's unless some are chosen on the setup page. The page that is up is `feature/page`'s.
+- **Reminders** set in JustAI are said here (`feature/justlink`): kept on the device as they come, so they are on time
+  without the server, said again after 3, 13 and 43 minutes, and gone everywhere once dealt with anywhere.
+- **JustAI's voice** says what the device says by itself: reminders, an alarm's words, announcements. Home Assistant's
+  is what it falls back to.
+- **A look at the day** (`feature/assistant/briefing.go`), asked for or after the alarm. The device asks JustAI for it
+  with a turn nobody spoke (`voice.Ask`).
+- **Announcements** to the other devices of the house, in JustAI's voice, over TECHO5's own.
 
 Timers, alarms, volume and radio remain on the device; JustAI's model calls them as tools.
 

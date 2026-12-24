@@ -20,7 +20,10 @@ func TestJustAIsOwnTools(t *testing.T) {
 	}
 	_ = config.Set().Realtime().Set(config.JustAI, "wss://justai.example.com/api/v1/devices/realtime", "", "", 0)
 	_ = config.Set().Realtime().SetKey("jdv_x")
-	for _, want := range []string{"music_control", "now_playing", "show_recipe", "recipe_page"} {
+	for _, want := range []string{"music_control", "now_playing", "show_recipe", "recipe_page", "reminder_done", "briefing", "briefing_settings", "show_page"} {
+		if want == "show_page" && !onScreen() {
+			continue // a page needs a screen to be on
+		}
 		if !slices.ContainsFunc(tools(), func(x tool) bool { return x.Name == want }) {
 			t.Errorf("no %s", want)
 		}

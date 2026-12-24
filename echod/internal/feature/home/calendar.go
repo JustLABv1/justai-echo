@@ -199,7 +199,20 @@ func (f *Feature) CalendarColor(id string) (color.RGBA, bool) {
 }
 
 // CalendarSources is the calendars this device shows, in the order chosen; none is no calendar.
-func (f *Feature) CalendarSources() []string { return config.Get().Calendar.Sources }
+// A device paired with JustAI that has none chosen shows all of Home Assistant's.
+func (f *Feature) CalendarSources() []string {
+	if s := config.Get().Calendar.Sources; len(s) > 0 || !config.Get().Realtime.JustAI() {
+		return s
+	}
+	calendar.Lock()
+	defer calendar.Unlock()
+	f.freshCalendars()
+	var all []string
+	for _, c := range calendar.list {
+		all = append(all, c.ID)
+	}
+	return all
+}
 
 // SetCalendarSources chooses the calendars this device shows.
 func (f *Feature) SetCalendarSources(ids []string) error {

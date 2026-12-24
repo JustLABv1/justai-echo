@@ -3,6 +3,7 @@ package assistant
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ func justTools() []tool {
 	if !config.Get().Realtime.JustAI() {
 		return nil
 	}
-	return append(append(musicButtons(), recipeTools()...), houseTools()...)
+	return slices.Concat(musicButtons(), recipeTools(), houseTools(), agendaTools(), reminderTools(), briefingTools(), announceTools())
 }
 
 // The device's music, for the tests to stand in for.

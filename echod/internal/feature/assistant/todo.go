@@ -3,6 +3,7 @@ package assistant
 import (
 	"strings"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/llm"
 )
@@ -15,6 +16,9 @@ import (
 func todoTools() []tool {
 	if len(home.Get().TodoLists()) == 0 {
 		return nil
+	}
+	if config.Get().Realtime.JustAI() {
+		return listTools()
 	}
 	return []tool{
 		{llm.Tool{Name: "add_todo", Description: "Add an item to one of this device's to-do or shopping lists.",

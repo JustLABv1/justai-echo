@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
 )
@@ -25,7 +24,7 @@ func todoSection(w http.ResponseWriter, token string) {
 	if hass.Get().Ready() {
 		offered, _ = hass.Get().Entities("todo")
 	}
-	chosen := config.Get().Todo.Lists
+	chosen := home.Get().TodoLists()
 	for _, id := range chosen {
 		if !slices.ContainsFunc(offered, func(e hass.Entity) bool { return e.ID == id }) {
 			offered = append(offered, hass.Entity{ID: id})

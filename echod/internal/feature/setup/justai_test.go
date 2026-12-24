@@ -36,7 +36,7 @@ func TestJustAICard(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := config.Get()
-	if !c.Realtime.JustAI() || c.Wake.Words[0].Threshold != justAIThreshold {
+	if !c.Realtime.JustAI() || c.Wake.Words[0].Threshold != 0.90 {
 		t.Fatalf("%+v", c.Realtime)
 	}
 	body := drawJustAI()
