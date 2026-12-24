@@ -176,6 +176,8 @@ func TestAllowedAfterWebNamesRealTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = config.Set().Todo().Lists([]string{"todo.shopping"}) // the to-do tools are there once a list is
+	_ = config.Set().Realtime().Set(config.JustAI, "wss://justai.example.com/api/v1/devices/realtime", "", "", 0)
+	_ = config.Set().Realtime().SetKey("jdv_x") // and JustAI's own once paired
 	have := map[string]bool{}
 	for _, tl := range tools() {
 		have[tl.Name] = true

@@ -42,7 +42,7 @@ import (
 )
 
 var (
-	// releaseKey is internal/update's; a test holds the two equal. That package is not imported: it would
+	// releaseKey is TECHO5's, whose releases it unpacks: internal/update's catalogKey, which a test holds equal. That package is not imported: it would
 	// bring the whole HTTP client into the ramdisk.
 	releaseKey = "KVUuQUbhyKwPBbIneqFEvXYSI+3Hkfu/heCTy5YNVMk="
 

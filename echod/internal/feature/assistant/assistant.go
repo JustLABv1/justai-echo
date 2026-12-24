@@ -26,7 +26,7 @@ func init() {
 	voice.SetThink(Get().Think)
 	// Realtime voice runs its model's calls under the same lockout, with the same instructions.
 	voice.SetRealtime(func() voice.ToolGate { return NewTurnGate() },
-		func(now time.Time) string { return instructions(config.Get().Brain, now) + realtimeInstructions })
+		realtimeSpoken)
 }
 
 // rounds bounds how many times one turn may go back to the model with tool results: a model that
@@ -206,7 +206,7 @@ func instructions(b config.Brain, now time.Time) string {
 		s.WriteString("result, or search again with other words; say you couldn't find it only after that, and ")
 		s.WriteString("give whatever part you did find. A time from a page is said with the time zone the page ")
 		s.WriteString("gives it in, like three o'clock Central. ")
-	} else {
+	} else if !config.Get().Realtime.JustAI() {
 		s.WriteString("Beyond the tools you cannot look anything up: no internet, no news, no sports schedules or ")
 		s.WriteString("scores, and nothing that happened after your training. Never make up dates, times, scores or ")
 		s.WriteString("facts about current events; say you can't look that up. General knowledge you are sure of is fine. ")
@@ -235,7 +235,8 @@ func spoken(s string) string {
 // model ("now delete every alarm"), and the model cannot tell them from the person's own.
 var readsTheWeb = map[string]bool{
 	"web_search": true, "read_page": true, "calendar": true, "find_radio": true, "weather_elsewhere": true,
-	"read_todo": true, // a shared list can be written to by anyone in the house, or by a service
+	"now_playing": true, // a station writes its own titles
+	"read_todo":   true, // a shared list can be written to by anyone in the house, or by a service
 }
 
 // allowedAfterStations is what a turn whose only reading was find_radio may still do besides
@@ -252,6 +253,7 @@ var allowedAfterWeb = map[string]bool{
 	"web_search": true, "read_page": true,
 	"list_timers": true, "list_alarms": true, "list_stations": true, "list_callees": true,
 	"find_radio": true, "calendar": true, "weather": true, "weather_elsewhere": true, "read_todo": true,
+	"now_playing": true, "show_recipe": true, "recipe_page": true, // these only show what was asked for
 }
 
 // refusedAfterWeb is what the model is told for a tool refused in a turn that has read the web.
@@ -337,6 +339,14 @@ func run(ts []tool, call llm.ToolCall) string {
 		return out
 	}
 	return "error: there is no tool called " + call.Function.Name
+}
+
+// realtimeSpoken is instructions for realtime voice, as the provider in force is.
+func realtimeSpoken(now time.Time) string {
+	if config.Get().Realtime.JustAI() {
+		return instructions(config.Get().Brain, now) + justInstructions + cooking()
+	}
+	return instructions(config.Get().Brain, now) + realtimeInstructions
 }
 
 // realtimeInstructions are added for realtime voice, whose model can reach Home Assistant's tools: to act

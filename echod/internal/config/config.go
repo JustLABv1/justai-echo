@@ -67,6 +67,7 @@ type Config struct {
 	FirstRun       FirstRun       `json:"first_run,omitempty"`
 	Maintenance    Maintenance    `json:"maintenance,omitzero"`
 	SetupPage      SetupPage      `json:"setup_page,omitzero"`
+	JustUI         JustUI         `json:"just_ui,omitzero"`
 }
 
 // Defaults is a device nobody has set anything on.

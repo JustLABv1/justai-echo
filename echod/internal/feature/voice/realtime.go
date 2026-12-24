@@ -8,13 +8,16 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/activity"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/justai"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/llm"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/mcp"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/nowtext"
@@ -165,6 +168,11 @@ type rtBackend struct {
 	preroll []int16
 	ended   bool // the speaker finished before the session was open
 
+	// followUp is JustAI's setting for this device, as its last session had it.
+	followUp atomic.Bool
+	// asked is whether JustAI's last answer ended with a question, which is listened for.
+	asked atomic.Bool
+
 	// counting is the turns' minutes being counted (closeLocked), off the conversation's goroutine.
 	counting sync.WaitGroup
 }
@@ -247,7 +255,10 @@ func (r *rtBackend) generation() int {
 // startFrom is Start for a turn opened at generation gen (any, for less than none): the conversation
 // queues the start while it stops a turn at once (Stop), and a turn stopped before its start ran opens
 // nothing, where it would hold a session open, its minutes counted, until the turn's time ran out.
-func (r *rtBackend) startFrom(gen int) error {
+func (r *rtBackend) startFrom(gen int) error { return r.startWoken(gen, nil) }
+
+// startWoken is startFrom with the wake word that opened the turn, for JustAI to check, or none.
+func (r *rtBackend) startWoken(gen int, wake *wakeCheck) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if gen >= 0 && gen != r.gen {
@@ -258,7 +269,7 @@ func (r *rtBackend) startFrom(gen int) error {
 	r.gen++
 	r.preroll, r.ended = r.preroll[:0], false
 	opening := r.gen
-	safe.Go("realtime open", func() { r.open(opening) })
+	safe.Go("realtime open", func() { r.open(opening, wake) })
 	return nil
 }
 
@@ -289,7 +300,7 @@ func (r *rtBackend) resume(gen int) error {
 }
 
 // open dials turn gen's session, gathering its tools first, and holds it to the turn's time.
-func (r *rtBackend) open(gen int) {
+func (r *rtBackend) open(gen int, wake *wakeCheck) {
 	rc := config.Get().Realtime
 	ctx := context.Background()
 	var gate ToolGate
@@ -324,10 +335,17 @@ func (r *rtBackend) open(gen int) {
 	}
 
 	told := r.now()
-	sess, err := r.dial(ctx, realtime.Config{
+	dc := realtime.Config{
 		Provider: rc.Provider, Key: rc.Key, Endpoint: rc.Endpoint, Model: rc.Model, Voice: rc.Voice,
 		Instructions: instructions(told), Functions: fns,
-	})
+	}
+	if rc.JustAI() {
+		dc.DeviceModel, dc.Software = justai.Model, layout.Version
+		if wake != nil {
+			dc.WakePhrase, dc.WakeAudio = wake.phrase, wake.audio
+		}
+	}
+	sess, err := r.dial(ctx, dc)
 	r.mu.Lock()
 	if r.gen != gen {
 		r.mu.Unlock()
@@ -479,6 +497,10 @@ func (r *rtBackend) closeLocked() {
 	_ = t.sess.Close()
 	now := r.now()
 	secs := int(now.Sub(t.at).Round(time.Second) / time.Second)
+	if config.Get().Realtime.JustAI() {
+		slog.Info("realtime: session closed", "seconds", secs)
+		return // no day's minutes to count
+	}
 	// Written on a goroutine of its own: the file is written and synced, and this runs on the
 	// conversation's goroutine. Each count adds to the day's as it stands, whichever is written first.
 	r.counting.Add(1)
@@ -537,6 +559,12 @@ func (r *rtBackend) pump(t *rtTurn) {
 			t.send.Lock()
 			_ = t.sess.Continue()
 			t.send.Unlock()
+		case realtime.Settings:
+			r.followUp.Store(e.FollowUp)
+		case realtime.Rejected:
+			slog.Info("realtime: JustAI did not hear the wake word")
+			r.postFor(t, event{kind: evWakeRejected})
+			return
 		case realtime.Empty:
 			// Nothing was heard: the turn ends as any turn that heard nothing does.
 			r.postFor(t, event{kind: evHeard, text: ""})
@@ -565,8 +593,8 @@ func (r *rtBackend) finish(t *rtTurn) {
 	t.spoke = false
 	r.mu.Unlock()
 
-	// No listening after it, even for a question: the next turn is a session of its own, which would not
-	// know what the question was.
+	// Listening after it is the slot's setting (followsReply), and for JustAI also what a question asks for.
+	r.asked.Store(asksBack(said))
 	if said != "" {
 		slog.Info("realtime: replying", "text", activity.Said(said))
 		r.postFor(t, event{kind: evReplyText, text: said, spoken: spoke})

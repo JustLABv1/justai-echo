@@ -1,0 +1,76 @@
+# A release for every Echo: push a tag vX.Y.Z, or start this by hand with a version. Paired devices find it
+# under releases/latest and install it (echod/internal/update). See docs/releasing.md.
+name: release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, like v1.2.0
+        required: true
+      notes:
+        description: What is new
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+  NOTES: ${{ inputs.notes }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: echod/go.sum
+
+      # The kernels and programs under the GPL come with their source. It changes only with base.json, so it has
+      # a release of its own, never the latest one.
+      - name: Source of the systems this is built on
+        run: |
+          python3 - <<'PY' > sources.txt
+          import json
+          for b in json.load(open('tools/justai/base.json')).values():
+              for s in b['sources']:
+                  print('sources-' + b['tag'], b['repo'], b['tag'], s)
+          PY
+          cut -d' ' -f1-3 sources.txt | sort -u | while read -r name repo tag; do
+            gh release view "$name" >/dev/null 2>&1 && continue
+            mkdir -p "src/$name"
+            grep "^$name " sources.txt | while read -r _ _ _ file; do
+              gh release download "$tag" -R "$repo" -p "$file" -D "src/$name"
+            done
+            gh release create "$name" --latest=false --prerelease --target "$GITHUB_SHA" --title "Sources for $tag" \
+              --notes "Source of the GPL parts of the systems JustAI's releases are built on, as published by https://github.com/$repo/releases/tag/$tag" "src/$name"/*
+          done
+
+      - name: Build and sign
+        env:
+          SIGNING_KEY: ${{ secrets.JUSTAI_RELEASE_KEY }}
+        run: |
+          test -n "$SIGNING_KEY" || { echo "the secret JUSTAI_RELEASE_KEY is missing"; exit 1; }
+          umask 077; printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/release.key"
+          python3 tools/justai/release.py --version "$VERSION" --key "$RUNNER_TEMP/release.key" \
+            --out dist --cache "$RUNNER_TEMP/base" --notes "${NOTES:-}"
+          rm -f "$RUNNER_TEMP/release.key"
+
+      # A draft until every file is there: devices follow the latest release from the moment it is one.
+      - name: Publish
+        run: |
+          pre=; case "$VERSION" in *-*) pre=--prerelease;; esac
+          gh release create "$VERSION" --draft $pre --target "$GITHUB_SHA" --title "JustAI for Echo $VERSION" \
+            --notes "${NOTES:-JustAI for Echo $VERSION}" \
+            dist/echod-* dist/justai-rootfs-* dist/manifest.json dist/manifest.json.sig dist/SHA256SUMS install.sh
+          if [ -n "$pre" ]; then gh release edit "$VERSION" --draft=false; else gh release edit "$VERSION" --draft=false --latest; fi

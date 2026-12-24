@@ -172,9 +172,9 @@ func TestTheCatalogAndDownloadsStayOnThePublicRoots(t *testing.T) {
 	trustBoth(t, public, own)
 
 	seed, pub := testKey(t)
-	restoreKey, restoreClock := releaseKey, clockSet
-	t.Cleanup(func() { releaseKey, clockSet = restoreKey, restoreClock })
-	releaseKey = pub
+	restoreKey, restoreCatalog, restoreClock := releaseKey, catalogKey, clockSet
+	t.Cleanup(func() { releaseKey, catalogKey, clockSet = restoreKey, restoreCatalog, restoreClock })
+	releaseKey, catalogKey = pub, pub
 	clockSet = func() bool { return true }
 	set(t, &tries, 1)
 

@@ -122,6 +122,13 @@ func (s *Sensor) Start(context.Context) error {
 	if _, err := os.Stat(misc); os.IsNotExist(err) {
 		path := metrics.Reader{}.LuxPath()
 		if path == "" {
+			if p, err := openInputLux(); err == nil {
+				s.mu.Lock()
+				s.poll = p
+				s.mu.Unlock()
+				slog.Info("light sensor on", "device", string(p), "period", period)
+				return nil
+			}
 			return fmt.Errorf("ambient: no supported light sensor")
 		}
 		if err := (metrics.Reader{}).PrepareLux(path); err != nil {

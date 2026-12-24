@@ -730,6 +730,7 @@ func (f *Feature) drawTab(ctx context.Context, w http.ResponseWriter, token, tab
 		fmt.Fprintf(w, `<h3>%s</h3>`, tr("web_page_group_more"))
 		soundsSection(w, token)
 	case "voice":
+		justAISection(w, token)
 		brainSection(w, token)
 		listeningSection(w, token)
 		replyPlayerSection(w, token)

@@ -110,9 +110,9 @@ func TestFetchSignedCatalogNeedsItsOwnSignatureAndTheClock(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	restoreKey, restoreClock := releaseKey, clockSet
-	t.Cleanup(func() { releaseKey, clockSet = restoreKey, restoreClock })
-	releaseKey = pub
+	restoreKey, restoreCatalog, restoreClock := releaseKey, catalogKey, clockSet
+	t.Cleanup(func() { releaseKey, catalogKey, clockSet = restoreKey, restoreCatalog, restoreClock })
+	releaseKey, catalogKey = pub, pub
 	clockSet = func() bool { return true }
 
 	got, gotSig, err := FetchSignedCatalog(context.Background(), srv.URL+"/catalog.json", 1<<10)
@@ -156,9 +156,9 @@ func TestFetchSignedCatalogNeedsItsOwnSignatureAndTheClock(t *testing.T) {
 // one file can then never be handed the other's bytes, signed as they are, as it.
 func TestTheCatalogFormatsAreSignedApart(t *testing.T) {
 	seed, pub := testKey(t)
-	restoreKey, restoreClock := releaseKey, clockSet
-	t.Cleanup(func() { releaseKey, clockSet = restoreKey, restoreClock })
-	releaseKey = pub
+	restoreKey, restoreCatalog, restoreClock := releaseKey, catalogKey, clockSet
+	t.Cleanup(func() { releaseKey, catalogKey, clockSet = restoreKey, restoreCatalog, restoreClock })
+	releaseKey, catalogKey = pub, pub
 	clockSet = func() bool { return true }
 
 	body := []byte(`{"format":2,"serial":1}`)

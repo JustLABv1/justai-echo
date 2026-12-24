@@ -460,7 +460,7 @@ func (v *Voice) CanAnswer(slot int) bool {
 	if wakeCallApplies(slot) {
 		return v.wakeCallReady(slot)
 	}
-	if w := config.Get().Wake.Words; slot >= 0 && slot < len(w) && w[slot].Realtime {
+	if config.Get().RealtimeSlot(slot) {
 		return v.turn != nil && v.turn.realtime.Ready()
 	}
 	if !v.Ready() {

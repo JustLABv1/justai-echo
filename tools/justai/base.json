@@ -1,0 +1,23 @@
+{
+  "show": {
+    "repo": "HuskerMinion/techo5",
+    "tag": "v1.6.87",
+    "rootfs": {"arm": "echod-arm", "arm-athena": "echod-arm", "arm-cronos618": "echod-arm"},
+    "sources": ["linux-6.18.56-techo5-athena-v1.6.87-source.tar.xz", "linux-6.18.56-techo5-cronos618-v1.6.87-source.tar.xz",
+      "mt76x8-wlan-techo5-cronos618-v1.6.87-source.tar.xz", "techo5-third-party-sources-v1.6.87.tar.gz"]
+  },
+  "dot": {
+    "repo": "HuskerMinion/techo5-dot",
+    "tag": "dot-v1.0.114",
+    "rootfs": {"arm-dot": "echod-arm-dot", "arm-donut": "echod-arm-donut", "arm-cannoli": "echod-arm-cannoli",
+      "arm-brownie": "echod-arm-brownie", "arm-laser": "echod-arm-laser", "arm64-churro": "echod-arm64-churro"},
+    "sources": ["linux-6.18.56-techo5-mt8519-source.tar.xz", "techo5-brownie-bt-modules-source.tar.xz", "techo5-cannoli-bt-modules-source.tar.xz",
+      "techo5-crumpet-bt-modules-source.tar.xz", "techo5-donut-bt-modules-source.tar.xz"]
+  },
+  "spot": {
+    "repo": "HuskerMinion/techo5-spot",
+    "tag": "spot-v1.4.87",
+    "rootfs": {"arm-spot": "echod-arm-spot", "arm-rook618": "echod-arm-spot"},
+    "sources": ["linux-6.18.56-techo5-rook618-v1.4.87-source.tar.xz"]
+  }
+}

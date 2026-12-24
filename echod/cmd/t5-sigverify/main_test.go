@@ -118,8 +118,8 @@ func TestReleaseKeyIsTheUpdaters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "\nvar releaseKey = \""+releaseKey+"\"\n") {
-		t.Fatal("releaseKey differs from internal/update's")
+	if !strings.Contains(string(src), "\nvar catalogKey = \""+releaseKey+"\"\n") {
+		t.Fatal("releaseKey is not TECHO5's, as internal/update has it")
 	}
 	if floor != "" {
 		t.Fatal("the oldest release is set by the build, not here")

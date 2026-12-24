@@ -58,6 +58,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/phone"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/portal"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/presence"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/recipe"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/remind"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/security"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/setup"
@@ -138,6 +139,8 @@ type Display struct {
 
 	// customs is the custom screens between frames (custom_screens.go).
 	customs customState
+	// just is JustAI's screen between frames (just.go).
+	just justScreen
 
 	// addon is the add-on screen between frames, under mu (addon_screen.go).
 	addon addonUI
@@ -722,6 +725,7 @@ func build() *Display {
 	d.dimBtn, d.dimSensor = dimButton(d), dimmedSensor()
 	d.lang = langSelect()
 	voice.Changed.Listen(d.changed)
+	recipe.Changed.Listen(func(struct{}) { d.wake() })
 	voice.SetShownHere(func(heard string) bool { return home.Get().MatchCamera(heard) != "" })
 	media.Get().OnVolume.Listen(d.volumeMoved)
 	home.Get().FollowVolume.Listen(d.followedVolumeHeard)
@@ -1656,7 +1660,7 @@ func (d *Display) gesture(g touch.Gesture) {
 
 	// A timer or an alarm ringing: its page takes every tap.
 	if st := d.ringing(time.Now()); st.any() {
-		if g.Kind == touch.Tap {
+		if g.Kind == touch.Tap && !d.justRing(g) {
 			d.ringTap(g.X, g.Y, st)
 		}
 		d.wake()
@@ -1847,6 +1851,11 @@ func (d *Display) gesture(g touch.Gesture) {
 			d.cameraTestTap(g.X, g.Y)
 		}
 		d.wake()
+		return
+	}
+
+	// JustAI's page takes every finger that is not for something over it (just.go).
+	if d.justGesture(g) {
 		return
 	}
 
@@ -3507,7 +3516,11 @@ func (d *Display) frame() (next time.Duration) {
 		return time.Hour
 	}
 	followRoom(now)
-	applyTheme(current())
+	if justOn() {
+		applyTheme(justTheme)
+	} else {
+		applyTheme(current())
+	}
 	if d.dev != nil {
 		w, h := d.dev.Size()
 		applySkin(d.dev, w, h)
@@ -4027,6 +4040,7 @@ func (d *Display) frame() (next time.Duration) {
 		d.dropVideoFrame()
 	}
 	d.pressScene(&s, now)
+	d.justScene(&s, now)
 	// PANEL PORTRAIT SEAM: a Panel stood on end draws this frame on its band or, for a tall dashboard
 	// (streamed or Tessera), on the whole of it; when that changes the frame is made again for the new
 	// size. Never true elsewhere.
@@ -4082,6 +4096,15 @@ func (d *Display) frame() (next time.Duration) {
 		}
 	}
 	d.clockDrawn, d.clockDrawnAt = ckey, now
+	if s.just != nil {
+		if d.just.ui != nil && d.just.alone && justAlone(s) && d.just.ui.Same(*s.just) && !d.dev.Wants() {
+			d.answerShots()
+			return max(d.just.ui.Every(*s.just), 15*time.Millisecond)
+		}
+		s.justDraw = d.justPage
+	} else {
+		d.just.alone = false // the canvas is another page's now
+	}
 	d.r.draw(s)
 	if !d.r.plainDrawn {
 		d.clockDrawn = "" // something drew instead of the clock: its frames are not the clock's to keep
@@ -4112,6 +4135,10 @@ func (d *Display) frame() (next time.Duration) {
 	d.answerShots()
 	if s.updateActive {
 		return 250 * time.Millisecond
+	}
+	if s.just != nil {
+		// From one frame's start to the next's, with a rest for the rest of the device.
+		return max(d.just.ui.Every(*s.just)-time.Since(began), 15*time.Millisecond)
 	}
 	if d.r.flipBusy(time.Now()) {
 		// A card is flipping: the night's flip clock, or the Flip clock style. Paced from one frame's

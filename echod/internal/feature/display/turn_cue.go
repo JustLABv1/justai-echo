@@ -58,6 +58,9 @@ func rainbowOn() bool { return turnBase() == "rainbow" }
 // that asks to be laid over the page (addonapi.TurnPack.Over) the turn screen it names, its pictures
 // drawn over the page with that turn screen (render_pack_over.go).
 func turnBase() string {
+	if justOn() {
+		return "" // a turn is a page of JustAI's own
+	}
 	v := turnStyleValue()
 	if o := addonTurnOver(v); o != "" {
 		return o

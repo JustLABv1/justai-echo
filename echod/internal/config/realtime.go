@@ -7,7 +7,7 @@ import "time"
 // coming back as speech. Nothing uses it until a slot is chosen for it (WakeWord.Realtime), on the setup
 // page; Home Assistant has no switch for it.
 type Realtime struct {
-	Provider string `json:"provider,omitempty"` // openai, xai or gemini
+	Provider string `json:"provider,omitempty"` // openai, xai, gemini or justai
 	Key      string `json:"key,omitempty"`
 	// Endpoint is a relay on the home network to use in place of the provider's own address, which can
 	// hold the key itself.
@@ -33,13 +33,33 @@ const (
 )
 
 // Providers that realtime voice speaks.
-var RealtimeProviders = []string{"openai", "xai", "gemini"}
+var RealtimeProviders = []string{"openai", "xai", "gemini", JustAI}
+
+// JustAI is a JustAI server, which speaks OpenAI's realtime events. Endpoint is its address and Key the
+// token this device was paired with. It answers every wake word, and has no day's cap.
+const JustAI = "justai"
+
+// JustAI is whether the device is paired with a JustAI server.
+func (r Realtime) JustAI() bool { return r.Provider == JustAI && r.Key != "" && r.Endpoint != "" }
+
+// RealtimeSlot is whether a wake word slot is answered by realtime voice: one chosen for it, or any that
+// does not place a call once the device is paired with JustAI.
+func (c Config) RealtimeSlot(slot int) bool {
+	var w WakeWord
+	if slot >= 0 && slot < len(c.Wake.Words) {
+		w = c.Wake.Words[slot]
+	}
+	return w.Realtime || c.Realtime.JustAI() && slot >= 0 && w.CallContact == ""
+}
 
 // Ready is whether realtime voice can be used: a provider, and a key or an endpoint of its own.
 func (r Realtime) Ready() bool {
 	known := false
 	for _, p := range RealtimeProviders {
 		known = known || r.Provider == p
+	}
+	if r.Provider == JustAI {
+		return r.JustAI()
 	}
 	return known && (r.Key != "" || r.Endpoint != "")
 }
@@ -54,6 +74,9 @@ func (r Realtime) Daily() int {
 
 // SecondsLeft is how many seconds of the day's cap are left on the day of now.
 func (r Realtime) SecondsLeft(now time.Time) int {
+	if r.Provider == JustAI {
+		return MaxDailyMinutes * 60 // the owner's own server: nothing to count
+	}
 	used := 0
 	if r.UsedDay == now.Format(time.DateOnly) {
 		used = r.UsedSeconds

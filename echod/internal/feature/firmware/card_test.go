@@ -67,7 +67,7 @@ func TestStateLinksTheLatestReleaseWithoutAManifest(t *testing.T) {
 		}
 		return
 	}
-	if !strings.HasPrefix(got.ReleaseURL, "https://github.com/HuskerMinion/techo5") || !strings.HasSuffix(got.ReleaseURL, "/releases/latest") {
+	if !strings.HasPrefix(got.ReleaseURL, "https://github.com/JustLABv1/justai-echo") || !strings.HasSuffix(got.ReleaseURL, "/releases/latest") {
 		t.Errorf("ReleaseURL = %q, want this build's latest release page", got.ReleaseURL)
 	}
 	if got.ReleaseURL != update.ReleasesPage() {

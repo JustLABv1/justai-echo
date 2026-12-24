@@ -976,7 +976,7 @@ func haAnswers(slot int) bool {
 		return false
 	}
 	w := config.Get().Wake.Words
-	return !(slot >= 0 && slot < len(w) && (w[slot].Realtime || w[slot].CallContact != ""))
+	return !config.Get().RealtimeSlot(slot) && !(slot >= 0 && slot < len(w) && w[slot].CallContact != "")
 }
 
 // micBusy is the microphones being cut or somebody else's: a call, a talk through a camera, or takes

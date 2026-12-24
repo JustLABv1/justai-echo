@@ -33,6 +33,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/video"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/justui"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/rainbow"
 )
@@ -399,6 +400,10 @@ type scene struct {
 
 	// press is the finger a press is shown under, while there is one (press.go).
 	press pressView
+
+	// just is JustAI's page, when it has the screen, and justDraw what draws it (just.go).
+	just     *justui.View
+	justDraw func(*renderer, scene)
 }
 
 // renderer draws scenes onto one canvas. Faces are made once: parsing a font is cheap, but
@@ -752,6 +757,28 @@ func (r *renderer) useFont() {
 	}
 }
 
+// cardsOver draws the strip and the card that go over whatever page is up.
+func (r *renderer) cardsOver(s scene) {
+	switch {
+	case s.announceRecording:
+		r.recordingStrip(s)
+	case s.showAnnouncement:
+		r.announcementStrip(s)
+	}
+	// The card is in the middle and the strips along the bottom, so a reminder and an
+	// announcement can both be up at once. One card at a time: a reminder over a notification
+	// over an event's pop-up, but a critical notification over all of them, since it rings until
+	// it is answered and its buttons are how. The one drawn says how many wait under it.
+	r.cardsUnder = cardsUnder(s)
+	if s.showReminder && !criticalOnTop(s.showNotification, s.notification) {
+		r.reminderCard(s)
+	} else if s.showNotification {
+		r.notifyCard(s)
+	} else if s.popup != nil {
+		r.popupCard(s, *s.popup)
+	}
+}
+
 // draw composes a whole frame. Everything is repainted: the canvas is small and a full paint is
 // simpler than tracking what changed.
 //
@@ -870,6 +897,12 @@ func (r *renderer) draw(s scene) {
 		r.redClockPage(s)
 		return
 	}
+	if s.just != nil {
+		// Before the header is put off to the end: JustAI's page has none. Cards still go over it.
+		s.justDraw(r, s)
+		r.cardsOver(s)
+		return
+	}
 	if !r.customKept {
 		fillCanvas(r.dst, walnut)
 	}
@@ -939,26 +972,7 @@ func (r *renderer) draw(s scene) {
 	// The two strips sit over whatever is on the screen rather than taking it: the clock, the music
 	// and the photos all carry on behind them. A call and a ringing alarm are above them, since both
 	// are waiting on somebody.
-	defer func() {
-		switch {
-		case s.announceRecording:
-			r.recordingStrip(s)
-		case s.showAnnouncement:
-			r.announcementStrip(s)
-		}
-		// The card is in the middle and the strips along the bottom, so a reminder and an
-		// announcement can both be up at once. One card at a time: a reminder over a notification
-		// over an event's pop-up, but a critical notification over all of them, since it rings until
-		// it is answered and its buttons are how. The one drawn says how many wait under it.
-		r.cardsUnder = cardsUnder(s)
-		if s.showReminder && !criticalOnTop(s.showNotification, s.notification) {
-			r.reminderCard(s)
-		} else if s.showNotification {
-			r.notifyCard(s)
-		} else if s.popup != nil {
-			r.popupCard(s, *s.popup)
-		}
-	}()
+	defer r.cardsOver(s)
 
 	if s.camtest != nil {
 		r.cameraTestPage(s)

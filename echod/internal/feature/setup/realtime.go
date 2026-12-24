@@ -19,7 +19,7 @@ func init() { saves["realtime"] = saveRealtime }
 // realtimeSlots is how many wake word slots can be chosen for it.
 const realtimeSlots = 2
 
-var providerNames = map[string]string{"openai": "OpenAI", "xai": "xAI (Grok)", "gemini": "Google (Gemini)"}
+var providerNames = map[string]string{"openai": "OpenAI", "xai": "xAI (Grok)", "gemini": "Google (Gemini)", config.JustAI: "JustAI"}
 
 // realtimeSection is realtime voice (config.Realtime): which provider, its key and the rest, and which wake
 // word slots it answers. Neither the key nor the token is shown: each is written, or left alone. Choosing

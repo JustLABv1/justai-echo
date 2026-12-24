@@ -124,6 +124,9 @@ type Device struct {
 	// shadow says: the next Present onto it writes every row.
 	stale []bool
 
+	// parts is what of the canvas each page lacks, for frames that changed little of it (part.go).
+	parts parts
+
 	// gpu draws the canvas instead, where techo5-gpu drives the panel (screen_gpu.go); nil otherwise,
 	// and while the cores draw after it failed. gpuPath keeps the display for trying it again.
 	gpu     *gpu.Display
@@ -280,11 +283,13 @@ func (d *Device) Present() error {
 	d.yieldMu.Lock()
 	defer d.yieldMu.Unlock()
 	if d.yielded && !d.videoSuspended {
+		d.missed()
 		return nil
 	}
 	err := d.settle()
 	began := time.Now()
 	if d.presentGPU() {
+		d.missed()
 		d.frames.add(time.Since(began), true)
 		return err
 	}
@@ -303,12 +308,13 @@ func (d *Device) Present() error {
 		d.frames.add(time.Since(began), false)
 		return err
 	}
+	fits := d.staged != nil && d.staged.Rect == img.Rect && d.tintTable == nil
 	if d.staged == nil || d.staged.Rect != img.Rect {
 		d.staged = image.NewRGBA(img.Rect)
 	}
-	staged := d.staged
+	staged, part := d.staged, d.changed(img, fits)
 	for y := range img.Rect.Dy() {
-		copy(staged.Pix[y*staged.Stride:(y+1)*staged.Stride], img.Pix[y*img.Stride:y*img.Stride+staged.Stride])
+		copy(staged.Pix[y*staged.Stride+part.lo*4:y*staged.Stride+part.hi*4], img.Pix[y*img.Stride+part.lo*4:])
 	}
 	done := make(chan struct{})
 	d.pending = done
@@ -457,16 +463,20 @@ func (d *Device) rotate(img *image.RGBA, dst []byte, next int) {
 
 	// The panel's rows split between rotateWorkers goroutines, each with its own scratch: they write
 	// rows of their own of the page and its shadow.
+	part := d.owing(next, cols, whole)
+	if part.hi <= part.lo {
+		return
+	}
 	var wg sync.WaitGroup
-	per := ((cols+band-1)/band + rotateWorkers - 1) / rotateWorkers * band
-	for i := 1; i < rotateWorkers && i*per < cols; i++ {
+	per := ((part.hi-part.lo+band-1)/band + rotateWorkers - 1) / rotateWorkers * band
+	for i := 1; i < rotateWorkers && part.lo+i*per < part.hi; i++ {
 		wg.Add(1)
 		go func(lo, hi int, rows [][]byte) {
 			defer wg.Done()
 			d.rotateRows(img, dst, shadow, rows, lo, hi, height, fast, swap, whole)
-		}(i*per, min((i+1)*per, cols), d.bands[i*band:(i+1)*band])
+		}(part.lo+i*per, min(part.lo+(i+1)*per, part.hi), d.bands[i*band:(i+1)*band])
 	}
-	d.rotateRows(img, dst, shadow, d.bands[:band], 0, min(per, cols), height, fast, swap, whole)
+	d.rotateRows(img, dst, shadow, d.bands[:band], part.lo, min(part.lo+per, part.hi), height, fast, swap, whole)
 	wg.Wait()
 }
 

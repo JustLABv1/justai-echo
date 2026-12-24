@@ -17,6 +17,8 @@ type openAI struct {
 	// transcribe is the model that writes down what was heard: OpenAI's own. xAI is sent none, and
 	// writes it down by itself.
 	transcribe string
+	// justAI adds what a JustAI server takes beside OpenAI's events (session.justai).
+	justAI bool
 }
 
 const openAIRate = 24000
@@ -67,22 +69,35 @@ func (o openAI) setup(c Config) []any {
 	if o.transcribe != "" {
 		input["transcription"] = map[string]any{"model": o.transcribe}
 	}
-	return []any{map[string]any{
-		"type": "session.update",
-		"session": map[string]any{
-			"type":         "realtime",
-			"instructions": c.Instructions,
-			"audio": map[string]any{
-				"input": input,
-				"output": map[string]any{
-					"format": map[string]any{"type": "audio/pcm", "rate": openAIRate},
-					"voice":  voice,
-				},
+	session := map[string]any{
+		"type":         "realtime",
+		"instructions": c.Instructions,
+		"audio": map[string]any{
+			"input": input,
+			"output": map[string]any{
+				"format": map[string]any{"type": "audio/pcm", "rate": openAIRate},
+				"voice":  voice,
 			},
-			"tools":       tools,
-			"tool_choice": "auto",
 		},
-	}}
+		"tools":       tools,
+		"tool_choice": "auto",
+	}
+	out := []any{map[string]any{"type": "session.update", "session": session}}
+	if o.justAI {
+		about := map[string]any{"model": c.DeviceModel, "softwareVersion": c.Software}
+		session["justai"] = about
+		if c.WakeAudio != nil && c.WakePhrase != "" {
+			// Whole milliseconds, so the server cuts off exactly what is sent here.
+			const perMs = 16
+			pcm := c.WakeAudio()
+			pcm = pcm[:len(pcm)/perMs*perMs]
+			if len(pcm) > 0 {
+				about["wake"] = map[string]any{"phrase": c.WakePhrase, "audioMs": len(pcm) / perMs}
+				out = append(out, o.audio(pcm))
+			}
+		}
+	}
+	return out
 }
 
 func (o openAI) startOfSpeech() []any { return nil }
@@ -151,6 +166,11 @@ func (o openAI) read(msg []byte, emit func(Event)) {
 				Type string `json:"type"`
 			} `json:"output"`
 		} `json:"response"`
+		Session struct {
+			JustAI struct {
+				FollowUp bool `json:"followUp"`
+			} `json:"justai"`
+		} `json:"session"`
 		Error struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
@@ -199,6 +219,12 @@ func (o openAI) read(msg []byte, emit func(Event)) {
 				emit(Event{Kind: Done})
 			}
 		}
+	case "session.created":
+		if o.justAI {
+			emit(Event{Kind: Settings, FollowUp: m.Session.JustAI.FollowUp})
+		}
+	case "justai.wake_rejected":
+		emit(Event{Kind: Rejected})
 	case "error":
 		if m.Error.Code == "input_audio_buffer_commit_empty" {
 			// Nothing was heard: said so, and the session is ended rather than left to answer silence.

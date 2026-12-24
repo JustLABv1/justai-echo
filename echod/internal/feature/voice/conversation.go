@@ -955,6 +955,21 @@ func (c *conversation) turnEvent(e event) {
 			return
 		}
 
+		// "Alexa, stopp" to JustAI: the answer it was said over is gone already, and what plays under the
+		// turn is what else it can mean. Nothing is said back.
+		if _, rt := c.be.(*rtBackend); rt && config.Get().Realtime.JustAI() && c.phase != phaseIdle {
+			if phrase, _ := c.phraseFor(c.slot); onlyStop(e.text, phrase) {
+				slog.Info("heard only a stop; ending the turn", "slot", c.slot+1)
+				music := musicPlaying()
+				c.clearPending()
+				c.idle("told to stop", activity.Canceled)
+				if music {
+					pauseMusic()
+				}
+				return
+			}
+		}
+
 		// "Show the front door": the screen has put the camera up on hearing it (it heard the transcript
 		// above, before this), and Home Assistant, with no way to show this device's cameras, would only
 		// answer that it cannot. The turn ends quietly, the camera being the answer. Not for realtime
@@ -1413,6 +1428,10 @@ func (c *conversation) start(n nextTurn) (started bool) {
 		return false
 	}
 
+	if c.tooEarly(n) {
+		slog.Info("wake word ignored: the answer has only just begun", "slot", slot+1)
+		return false
+	}
 	if c.phase != phaseIdle {
 		slog.Info("conversation interrupted", "was", c.phase, "from", c.slot+1, "slot", slot+1)
 		c.sound.Silence()
@@ -1586,8 +1605,8 @@ func (c *conversation) start(n nextTurn) (started bool) {
 				c.send("resume", func() error { return rt.resume(gen) })
 			} else {
 				// Stopped at once, not through the queue: a start still queued when the turn ends is refused.
-				gen := rt.generation()
-				c.send("start", func() error { return rt.startFrom(gen) })
+				gen, wake := rt.generation(), c.wakeCheckFor(n, phrase, slot)
+				c.send("start", func() error { return rt.startWoken(gen, wake) })
 			}
 		} else if h, ok := be.(ha); ok && wantWake {
 			conn, want := c.wakeAudioSub()
@@ -1824,7 +1843,7 @@ func (n nextTurn) trigger() activity.Trigger {
 // through the full limit is what the wake word is there to avoid.
 func (c *conversation) listenFor(n nextTurn) time.Duration {
 	if n.followUp {
-		if d := wakeword.FollowUp(n.slot); d > 0 {
+		if d := c.followUpFor(n.slot); d > 0 {
 			return d
 		}
 	}
@@ -1836,6 +1855,9 @@ func (c *conversation) listenFor(n nextTurn) time.Duration {
 func endpointSettings() endpoint.Settings {
 	s := endpoint.Default
 	s.Quiet = config.Get().Microphone.EndPauseTenths()
+	if config.Get().Realtime.JustAI() && config.Get().Microphone.EndPause == 0 {
+		s.Quiet = justAIEndPause
+	}
 	return s
 }
 
@@ -1855,9 +1877,9 @@ func (c *conversation) followsReply(slot int) bool {
 		return false
 	}
 	limit := wakeword.FollowUps(slot)
-	follow := c.pending == nil && !c.lookHere && wakeword.FollowUp(slot) > 0 && (limit == 0 || c.followUps < limit)
+	follow := c.pending == nil && !c.lookHere && c.followUpFor(slot) > 0 && (limit == 0 || c.followUps < limit)
 	if follow {
-		slog.Info("listening again after the reply", "slot", slot+1, "for", wakeword.FollowUp(slot))
+		slog.Info("listening again after the reply", "slot", slot+1, "for", c.followUpFor(slot))
 	}
 	return follow
 }

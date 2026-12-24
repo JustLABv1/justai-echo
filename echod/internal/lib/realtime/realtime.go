@@ -16,6 +16,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -30,6 +31,7 @@ const (
 	OpenAI = "openai"
 	XAI    = "xai"
 	Gemini = "gemini"
+	JustAI = "justai"
 )
 
 // Function is a function the model may call.
@@ -51,6 +53,14 @@ type Config struct {
 	Voice        string
 	Instructions string
 	Functions    []Function
+
+	// For JustAI only: what the device is, and the wake word that opened the turn, for the server to check.
+	DeviceModel string
+	Software    string
+	// WakeAudio is the wake word as the microphones heard it, 16 kHz. It is asked for once the connection
+	// is open, off the caller's goroutine, and may wait for the end of the word. Nil when there is none.
+	WakeAudio  func() []int16
+	WakePhrase string
 }
 
 // Kinds of event.
@@ -65,6 +75,8 @@ const (
 	Empty     = "empty"     // nothing was heard: there is nothing to answer
 	Failed    = "failed"    // the session failed (Err)
 	Interrupt = "interrupt" // the provider ended its answer early (the device never asks it to)
+	Settings  = "settings"  // JustAI: the owner's settings for this device (FollowUp)
+	Rejected  = "rejected"  // JustAI: the wake word was not said, and nothing is answered
 )
 
 // Event is something from the session.
@@ -76,7 +88,9 @@ type Event struct {
 	CallID string
 	Name   string
 	Args   string // JSON
-	Err    error
+	// FollowUp is whether to listen again after an answer.
+	FollowUp bool
+	Err      error
 }
 
 // codec is one provider's way of saying things.
@@ -141,7 +155,12 @@ func Dial(ctx context.Context, c Config) (*Session, error) {
 	conn, resp, err := d.DialContext(ctx, addr, header)
 	if err != nil {
 		if resp != nil {
-			return nil, fmt.Errorf("realtime: %s answered %s", c.Provider, resp.Status)
+			why, _ := io.ReadAll(io.LimitReader(resp.Body, 300)) // the dialer keeps the start of it
+			said := strings.Join(strings.Fields(string(why)), " ")
+			if c.Provider == JustAI && resp.StatusCode == http.StatusBadRequest {
+				said = "(a proxy in front of JustAI does not pass WebSockets on)" // all that JustAI refuses so
+			}
+			return nil, scrub(fmt.Errorf("realtime: %s answered %s %s", c.Provider, resp.Status, said), c.Key)
 		}
 		return nil, fmt.Errorf("realtime: %s: %w", c.Provider, scrub(err, c.Key))
 	}
@@ -191,6 +210,8 @@ func codecFor(provider string) (codec, error) {
 		return openAI{base: "wss://api.openai.com/v1/realtime", defaultModel: "gpt-realtime", defaultVoice: "marin", transcribe: "gpt-4o-mini-transcribe"}, nil
 	case XAI:
 		return openAI{base: "wss://api.x.ai/v1/realtime", defaultModel: "grok-voice", defaultVoice: "Ara"}, nil
+	case JustAI:
+		return openAI{justAI: true}, nil
 	case Gemini:
 		return &gemini{heard: new(strings.Builder)}, nil
 	}
@@ -208,11 +229,15 @@ func endpoint(c Config, own string) (addr string, keyOK bool, err error) {
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "wss" && !(Insecure && u.Scheme == "ws")) {
 		return "", false, errors.New("realtime: the relay is not a wss:// address")
 	}
-	return c.Endpoint, u.Scheme == "wss", nil
+	return c.Endpoint, u.Scheme == "wss" || InsecureKey, nil
 }
 
 // Insecure lets a relay be a plain ws:// address, for the tests' servers only.
 var Insecure = false
+
+// InsecureKey sends the key to a ws:// address too, for cmd/justai-sim against a server on the same
+// machine. The daemon never sets it.
+var InsecureKey = false
 
 // Events is what the session says, until it closes.
 func (s *Session) Events() <-chan Event { return s.events }

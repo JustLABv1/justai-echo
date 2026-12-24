@@ -20,11 +20,15 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/ownca"
 )
 
-// releaseKey is the public half of the key releases are signed with (tools/release.ps1 signs
-// manifest.json into manifest.json.sig). An update installs as root, so a manifest is believed only
+// releaseKey is the public half of the key JustAI's releases are signed with (tools/justai/release.py
+// signs manifest.json into manifest.json.sig). An update installs as root, so a manifest is believed only
 // when this key signed it: HTTPS alone would let anything that can present a certificate the device
 // accepts, or a device told to skip certificate checks, hand it a root filesystem.
-var releaseKey = "KVUuQUbhyKwPBbIneqFEvXYSI+3Hkfu/heCTy5YNVMk="
+var releaseKey = "lfxb7PQtjKTf0nogMHCjl32qLbbbvOj/yPt6UHxj9Zw="
+
+// catalogKey is TECHO5's own, which signs its add-on catalog: that is still fetched from there. It is
+// believed for nothing else, so TECHO5's releases never install over JustAI's.
+var catalogKey = "KVUuQUbhyKwPBbIneqFEvXYSI+3Hkfu/heCTy5YNVMk="
 
 // client is the updater's own HTTP client. Not wrapped with tlsskip: updates believe only the
 // release key, so the diagnostics switch that skips certificate checks never reaches here. Nor does a
@@ -211,7 +215,7 @@ func verifyBy(manifest, sig []byte, key, whose string) error {
 }
 
 // CatalogDomain is what the add-on catalog's signature is made over, ahead of the catalog's own bytes.
-// The catalog is signed with the same key as the firmware's manifests, and without it a catalog's
+// TECHO5 signs the catalog with the same key as its firmware's manifests, and without it a catalog's
 // signature would be a good signature over those bytes for whatever reads them: a JSON file that parsed
 // as both could be passed off as one where the other was asked for. With it, a signature made for a
 // catalog never verifies a manifest, and a manifest's never verifies a catalog.
@@ -236,12 +240,12 @@ func SignCatalogV2(catalog []byte, seed string) (string, error) {
 // keeps the catalog it last fetched and checks it again when it reads it back, so a copy changed on the
 // device's storage is not believed either.
 func VerifyCatalog(body, sig []byte) error {
-	return verify(append([]byte(CatalogDomain), body...), sig, releaseKey)
+	return verify(append([]byte(CatalogDomain), body...), sig, catalogKey)
 }
 
 // VerifyCatalogV2 is VerifyCatalog for the format 2 catalog.
 func VerifyCatalogV2(body, sig []byte) error {
-	return verify(append([]byte(CatalogDomainV2), body...), sig, releaseKey)
+	return verify(append([]byte(CatalogDomainV2), body...), sig, catalogKey)
 }
 
 // FetchSignedCatalog is Fetch for the add-on catalog (feature/addons). The file is fetched through the
