@@ -246,6 +246,9 @@ func playRadio(name string) (string, error) {
 		if isFrequency(name) {
 			return "", fmt.Errorf("no station on %s was found near this device; try its call letters or name", name)
 		}
+		if config.Get().MusicAssistant.Set() {
+			return notAStation(name)
+		}
 		return "", fmt.Errorf("no station called %q was found", name)
 	}
 	// The one asked for, then others from the same search: a station that is down or sends something

@@ -190,7 +190,8 @@ func instructions(b config.Brain, now time.Time) string {
 	s.WriteString("that a tool did not name, and never offer one. ")
 	if config.Get().MusicAssistant.Set() {
 		s.WriteString("Songs, artists, albums and playlists come from the music library: use play_music for them, ")
-		s.WriteString("and play_radio only for radio stations. ")
+		s.WriteString("and play_radio only when a radio station or a frequency was asked for. A number in a name does not ")
+		s.WriteString("make it a station: Blink-182 is a band. ")
 	}
 	if b.Search != "" {
 		// Told to answer nothing from memory, the model searched for settled facts too, and a search

@@ -187,3 +187,50 @@ func TestFindMusic(t *testing.T) {
 		t.Errorf("an unknown service named: said %q (%v)", f.said(), err)
 	}
 }
+
+func TestSpokenDigits(t *testing.T) {
+	for in, want := range map[string]string{
+		"Blink eins acht zwei":  "Blink 182",
+		"blink one eight two.":  "blink 182",
+		"Eins acht sieben Band": "187 Band",
+		"Drei Tage wach":        "Drei Tage wach",
+		"Blink 182":             "Blink 182",
+	} {
+		if got := spokenDigits(in); got != want {
+			t.Errorf("%q: %q, not %q", in, got, want)
+		}
+	}
+}
+
+// An artist with a number in the name is found however it was written down, and a song that is
+// really called by the words keeps them.
+func TestFindMusicWithANumber(t *testing.T) {
+	config.Use(filepath.Join(t.TempDir(), "config.json"))
+	const band = `{"artists":[{"uri":"library://artist/1","name":"blink-182","media_type":"artist"}]}`
+	const song = `{"tracks":[{"uri":"library://track/2","name":"Eins, zwei, Polizei","media_type":"track"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Args map[string]any }
+		json.NewDecoder(r.Body).Decode(&req)
+		q, _ := req.Args["search_query"].(string)
+		switch {
+		case strings.Contains(q, "182"):
+			w.Write([]byte(band))
+		case strings.Contains(q, "olizei"):
+			w.Write([]byte(song))
+		default:
+			w.Write([]byte(`{"tracks":[{"uri":"library://track/3","name":"Something else","media_type":"track"}]}`))
+		}
+	}))
+	defer srv.Close()
+	for q, want := range map[string]string{
+		"Blink 182":            "library://artist/1",
+		"Blink eins acht zwei": "library://artist/1",
+		"Eins zwei Polizei":    "library://track/2",
+		"Vier fünf Leute":      "library://track/3",
+	} {
+		f, err := findMusic(context.Background(), musicassistant.Client{URL: srv.URL, Token: "tok"}, q, "any", "")
+		if err != nil || f.pick.URI != want {
+			t.Errorf("%q: %q (%v), not %q", q, f.pick.URI, err, want)
+		}
+	}
+}
