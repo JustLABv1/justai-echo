@@ -85,6 +85,9 @@ func (o openAI) setup(c Config) []any {
 	out := []any{map[string]any{"type": "session.update", "session": session}}
 	if o.justAI {
 		about := map[string]any{"model": c.DeviceModel, "softwareVersion": c.Software}
+		if c.Language != "" {
+			about["language"] = c.Language
+		}
 		session["justai"] = about
 		if c.WakeAudio != nil && c.WakePhrase != "" {
 			// Whole milliseconds, so the server cuts off exactly what is sent here.

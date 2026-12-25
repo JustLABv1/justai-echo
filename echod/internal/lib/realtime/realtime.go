@@ -57,6 +57,8 @@ type Config struct {
 	// For JustAI only: what the device is, and the wake word that opened the turn, for the server to check.
 	DeviceModel string
 	Software    string
+	// Language is the device's, "de": the wake word alone is too short for the server to tell it by.
+	Language string
 	// WakeAudio is the wake word as the microphones heard it, 16 kHz. It is asked for once the connection
 	// is open, off the caller's goroutine, and may wait for the end of the word. Nil when there is none.
 	WakeAudio  func() []int16
