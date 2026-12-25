@@ -330,6 +330,7 @@ func (v *Voice) ConnClosed(c *esphome.Conn) {
 // Run owns the conversation until ctx is canceled. Nothing happens on a wake word until it is
 // running.
 func (v *Voice) Run(ctx context.Context) error {
+	FitThresholds() // the word may have been chosen under a release that knew no threshold for it
 	v.turn.Run(ctx)
 	return nil
 }

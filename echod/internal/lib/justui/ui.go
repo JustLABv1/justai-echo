@@ -104,6 +104,8 @@ type Settings struct {
 	Near, HasNear bool
 	// Version is the firmware running, and Update a newer one there is.
 	Version, Update string
+	// SetupPage is where the setup page is open, for a browser on another device, "" while it is shut.
+	SetupPage string
 }
 
 // Zone is where a finger means something.
@@ -131,6 +133,7 @@ const (
 	SetNear       = "near"
 	SetWakeWord   = "wakeword"
 	SetWiFi       = "wifi"
+	SetPage       = "setuppage"
 	SetUpdate     = "update"
 )
 
@@ -574,7 +577,7 @@ func (u *UI) settingsPage(v View) {
 	pill(u.page, done, done.Dy()/2, panel)
 	text(u.page, u.face(medium, 34), v.say("Fertig", "Done"), (done.Min.X+done.Max.X)/2, u.s(88), 1, white)
 
-	rows := 7
+	rows := 8
 	if s.HasNear {
 		rows++
 	}
@@ -641,6 +644,11 @@ func (u *UI) settingsPage(v View) {
 	if s.HasNear {
 		toggle(6, v.say("Annäherung erkennen (Kamera)", "Notice somebody coming (camera)"), s.Near, SetNear)
 	}
+	setup := s.SetupPage
+	if setup == "" {
+		setup = v.say("Öffnen", "Open")
+	}
+	value(rows-2, v.say("Einrichtungsseite", "Setup page"), setup, SetPage)
 	about, act := strings.Trim(s.JustAI+"  ·  "+s.Version, " ·"), ""
 	if s.Update != "" {
 		about, act = v.say("Update installieren: ", "Install update: ")+s.Update, SetUpdate

@@ -218,3 +218,13 @@ func TestJustAIThresholds(t *testing.T) {
 		t.Error("somebody's own setting was changed")
 	}
 }
+
+func TestSpokenLanguage(t *testing.T) {
+	t.Cleanup(config.UseWithRestore(filepath.Join(t.TempDir(), "state.json")))
+	for set, want := range map[string]string{"": "", "en": "", "de": "de", "pt-BR": "pt"} {
+		_ = config.Set().Screen().Language(set)
+		if got := spokenLanguage(); got != want {
+			t.Errorf("%q: %q, not %q", set, got, want)
+		}
+	}
+}

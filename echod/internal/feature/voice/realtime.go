@@ -343,7 +343,7 @@ func (r *rtBackend) open(gen int, wake *wakeCheck, ask string) {
 		Instructions: instructions(told), Functions: fns,
 	}
 	if rc.JustAI() {
-		dc.DeviceModel, dc.Software = justai.Model, layout.Version
+		dc.DeviceModel, dc.Software, dc.Language = justai.Model, layout.Version, spokenLanguage()
 		if wake != nil {
 			dc.WakePhrase, dc.WakeAudio = wake.phrase, wake.audio
 		}

@@ -197,3 +197,13 @@ func FitThresholds() {
 		fitThreshold(i, id)
 	}
 }
+
+// spokenLanguage is the language the device is set to, as JustAI's transcription takes it: "de". English is
+// the setting left alone as often as chosen, so the server is not told of it.
+func spokenLanguage() string {
+	lang, _, _ := strings.Cut(strings.ToLower(config.Get().Screen.Language), "-")
+	if len(lang) != 2 || lang == "en" {
+		return ""
+	}
+	return lang
+}
