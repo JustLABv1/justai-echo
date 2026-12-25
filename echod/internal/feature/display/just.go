@@ -25,6 +25,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/recipe"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/remind"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/ring"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/setup"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/timer"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/camera"
@@ -233,6 +234,9 @@ func (d *Display) justScene(s *scene, now time.Time) {
 			JustAI: strings.TrimPrefix(justai.Server(c.Realtime.Endpoint), "https://"),
 			Near:   c.Presence.On, HasNear: camera.Available(),
 			Version: layout.Version, Update: firmware.Get().Offered(),
+		}
+		if setup.Get().On() {
+			v.Settings.SetupPage = setupURL()
 		}
 	}
 	s.just = v
@@ -555,6 +559,13 @@ func (d *Display) justTap(z justui.Zone, x int) {
 		})
 	case justui.SetUpdate:
 		safe.Go("update from the screen", func() { firmware.Get().Install(context.Background()) })
+	case justui.SetPage:
+		if setup.Get().On() {
+			setup.Get().Close()
+		} else {
+			setup.Get().Open()
+		}
+		d.wake()
 	case justui.SetWiFi:
 		d.openWifi()
 	}

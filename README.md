@@ -59,7 +59,8 @@ To see first what it would do, end the command with `| sh -s -- --check'`.
 
 ### 3. Connect it to JustAI
 
-Open the Echo's setup page, choose **Voice**, then **JustAI**, and type the address of your JustAI. The code it
+Open the Echo's setup page (on a screen: swipe down from the top edge, **Setup page**, then type the address shown into
+a browser and tap the screen to let it in), choose **Voice**, then **JustAI**, and type the address of your JustAI. The code it
 shows goes into JustAI under **Profile, Voice devices**. That is all: the Echo now answers with JustAI.
 
 ### 4. Your home (optional)

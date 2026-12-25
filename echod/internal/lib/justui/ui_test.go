@@ -61,7 +61,7 @@ func views() map[string]View {
 		"14-wecker":       with(func(v *View) { v.Ring = &Ring{Title: "Wecker", Snooze: true} }),
 		"15-einstellungen": with(func(v *View) {
 			v.Settings = &Settings{Volume: 0.55, Brightness: 0.75, Microphone: true, WakeWord: "Hey Justy", WiFi: "Zuhause",
-				JustAI: "justai.example.com", Near: true, HasNear: true, Version: "v1.0.0"}
+				JustAI: "justai.example.com", Near: true, HasNear: true, Version: "v1.0.0", SetupPage: "http://192.168.1.50:8181"}
 		}),
 		"17-zutaten": with(func(v *View) { v.Recipe = dish(0); v.Recipe.ToList = "Auf die Einkaufsliste" }),
 		"18-schritt": with(func(v *View) { v.Recipe = dish(3) }),
@@ -157,7 +157,7 @@ func TestZones(t *testing.T) {
 	}{
 		{"01-ruhe", 1000, 400, Talk}, {"01-ruhe", 200, 400, ""}, {"07-antwortet", 700, 400, Stop},
 		{"13-klingelt", 640, 620, Stop}, {"13-klingelt", 20, 20, Stop}, {"14-wecker", 300, 620, Snooze},
-		{"14-wecker", 900, 620, Stop}, {"15-einstellungen", 800, 180, SetVolume}, {"15-einstellungen", 1100, 70, Close}, {"15-einstellungen", 800, 760, ""}, {"22-update", 800, 740, SetUpdate},
+		{"14-wecker", 900, 620, Stop}, {"15-einstellungen", 800, 180, SetVolume}, {"15-einstellungen", 1100, 70, Close}, {"15-einstellungen", 800, 760, ""}, {"15-einstellungen", 800, 670, SetPage}, {"22-update", 800, 660, SetPage}, {"22-update", 800, 740, SetUpdate},
 		{"17-zutaten", 1050, 710, NextPage}, {"17-zutaten", 180, 710, ToList}, {"17-zutaten", 1110, 70, CloseRecipe}, {"17-zutaten", 1108, 350, Talk},
 		{"18-schritt", 180, 710, PreviousPage}, {"18-schritt", 600, 710, StepTimer}, {"18-schritt", 1050, 710, NextPage},
 		{"19-schritt-hoert", 1108, 350, Stop}, {"19-schritt-hoert", 600, 710, ""}, {"19-schritt-hoert", 1050, 710, NextPage},
