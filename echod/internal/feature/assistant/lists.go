@@ -182,9 +182,9 @@ func agendaTools() []tool {
 			}, "name", "date")}, addEvent})
 	}
 	if onScreen() {
-		out = append(out, tool{llm.Tool{Name: "show_page", Description: "Put a page on this device's screen, or take it away: a list of the house, or the appointments.",
+		out = append(out, tool{llm.Tool{Name: "show_page", Description: "Put a page on this device's screen, or take it away: a list of the house, the appointments, or the weather here.",
 			Parameters: object(map[string]any{
-				"page": map[string]any{"type": "string", "enum": []string{"list", "calendar", "none"}, "description": "none takes the page away."},
+				"page": map[string]any{"type": "string", "enum": []string{"list", "calendar", "weather", "none"}, "description": "none takes the page away."},
 				"list": str(whichList),
 				"date": str("For the calendar: the first day, YYYY-MM-DD; today if left out."),
 			}, "page")},
@@ -211,11 +211,14 @@ func agendaTools() []tool {
 					}
 					showPage(p)
 					return "the appointments are on the screen", nil
+				case "weather":
+					showPage(page.Page{Kind: page.Weather})
+					return "the weather is on the screen", nil
 				case "none":
 					page.Close()
 					return "the page is gone", nil
 				}
-				return "", errors.New("page is list, calendar or none")
+				return "", errors.New("page is list, calendar, weather or none")
 			}})
 	}
 	return out

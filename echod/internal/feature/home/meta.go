@@ -8,8 +8,10 @@ import (
 	"image/draw"
 	_ "image/jpeg" // album art
 	_ "image/png"  // station logos
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
@@ -36,7 +38,7 @@ const (
 	// because they are the panel and the panel is not the same on every device. The now-playing page
 	// draws the picture at one to one, so a picture built at the Show 5's 960x480 covered only the
 	// top left of a Show 8 and left the rest bare.
-	thumbSide = 240
+	thumbSide = 400
 )
 
 // meta is the state the poller keeps.
@@ -287,6 +289,40 @@ func fetchArtWith(ctx context.Context, client *http.Client, limit int64, u strin
 		return nil, nil, err
 	}
 	return layoutArt(buf.Bytes(), logo, "cover art from "+u)
+}
+
+// FetchPicture gets a picture from an https address on the internet, for a place of about w by h on the screen.
+func FetchPicture(ctx context.Context, u string, w, h int) (*image.RGBA, error) {
+	if !strings.HasPrefix(u, "https://") {
+		return nil, errors.New("not an https address")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := guardedArtClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, errors.New("picture: " + res.Status)
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(nil, res.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	src, err := decodeWithin(b, artPixels(b), "a picture", w, h)
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := src.(*image.RGBA); ok && m.Rect.Min == (image.Point{}) {
+		return m, nil
+	}
+	m := image.NewRGBA(image.Rect(0, 0, src.Bounds().Dx(), src.Bounds().Dy()))
+	draw.Draw(m, m.Rect, image.White, image.Point{}, draw.Src) // what is see-through is on paper
+	draw.Draw(m, m.Rect, src, src.Bounds().Min, draw.Over)
+	return m, nil
 }
 
 // layoutArt decodes a picture and lays it out for the panel, by fetchArt's rule. It is the half that

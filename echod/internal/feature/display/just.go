@@ -44,7 +44,7 @@ import (
 // browser to let in, the Wi-Fi pages, a camera, a notification, in JustAI's colors.
 //
 // It takes hold in four places: frame (justScene, justNext), renderer.draw (justPage) and gesture
-// (justGesture). Everything it needs is in this file.
+// (justGesture). What it needs is in this file, just_sheets.go and just_now.go.
 
 // justTheme is JustAI's colors, for the pages that are still TECHO5's.
 var justTheme = preset("JustAI", 0x000000, 0x4f7cff, 0xffffff, 0xa8a8b0, 0x1e1e22)
@@ -67,8 +67,21 @@ type justScreen struct {
 	// life is what Justy does between turns, mood the last of it, and touched and stroked the last finger
 	// and the last one across him (under d.mu).
 	// next is the next appointment as it is on the clock's page, worked out once a minute (nextEvent).
-	next    string
-	nextKey string
+	next     string
+	nextKey  string
+	birthday bool // somebody has theirs today, by the same calendars
+
+	// front is what is large in place of the clock, seek the place in the song a finger chose, shown until
+	// seekUntil, and look where a finger was last, at lookAt (under d.mu).
+	front     justFront
+	seek      float64
+	seekUntil time.Time
+	look      image.Point
+	lookAt    time.Time
+	// phase is the last frame's, and big whether music was large on it: a finger can slide there.
+	phase string
+	big   string
+
 	// listed is the recipe whose ingredients were put on the shopping list from the screen.
 	listed string
 
@@ -96,7 +109,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		s.qrscan == nil && !s.showWifi && s.camtest == nil && !s.showCamera
 	d.mu.Lock()
 	settings := s.showSheet
-	follow := on && settings && !s.ring.any()
+	follow := on && (settings || d.just.big == justui.BigMusic && s.phase == "idle") && !s.ring.any()
 	was := d.just.follow
 	d.just.follow = follow
 	if !on {
@@ -106,6 +119,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 	brightness := d.ceiling
 	network := d.wifi.status.SSID
 	touched, stroked, listed := d.just.touched, d.just.stroked, d.just.listed
+	look, lookAt := d.just.look, d.just.lookAt
 	d.mu.Unlock()
 	if follow || was {
 		touch.Get().SetFollow(follow)
@@ -130,7 +144,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 	c := config.Get()
 	v := &justui.View{Now: now, German: german, Figure: c.JustUI.Shown(), Clock: clockHM(now), Night: night,
 		Muted: s.muted, Weather: wholeDegrees(s.weather.Temp), Heard: s.heard, Reply: s.reply, Said: s.said,
-		ShowVolume: s.showVolume && !settings}
+		ShowVolume: s.showVolume && !settings, Look: look, LookAt: lookAt}
 	if s.volumeOf > 0 {
 		v.Volume = float64(s.volume) / float64(s.volumeOf)
 	}
@@ -141,7 +155,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		v.Alarm = clockText(a.At)
 	}
 	for _, t := range s.timers {
-		v.Timers = append(v.Timers, justui.Timer{Name: t.Name, Left: t.Left, Paused: !t.Active})
+		v.Timers = append(v.Timers, justui.Timer{Name: t.Name, Left: t.Left, Total: t.Total, Paused: !t.Active, Ours: justOurs(t)})
 	}
 	if s.playing || s.paused {
 		title := s.radio.Title
@@ -153,6 +167,15 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		}
 		v.Music = &justui.Music{Title: title, Artist: s.radio.Artist, Playing: s.playing && !s.paused}
 	}
+	d.justLarge(v, s, now)
+	v.ShowVolume = v.ShowVolume && !(v.Big == justui.BigMusic && s.phase == "idle") // it has its own there
+	if s.phase == "listening" && d.just.phase != s.phase {
+		justAnother()
+	}
+	d.just.phase = s.phase
+	d.mu.Lock()
+	d.just.big = v.Big
+	d.mu.Unlock()
 	if s.showReminder {
 		v.Reminder = &justui.Reminder{Text: s.reminder.Label, At: clockText(s.reminder.At.Local())}
 		s.showReminder = false // it has a page here, not a card
@@ -179,11 +202,18 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		v.Mood, v.Level = justui.Listening, loudest(spectrum.Mic, now)
 	case "thinking":
 		v.Mood = justui.Thinking
+		if m, up := justNod(now); up {
+			v.Mood = m
+		}
 	case "replying", "lingering":
 		v.Mood, v.Level = justui.Speaking, loudest(spectrum.Speaker, now)
 		if s.reply == "" && s.heard == "" && s.failed == "" {
 			v.Mood = justui.Resting
+			if m, up := justNod(now); up {
+				v.Mood = m
+			}
 		}
+		justPicture(v)
 		if s.failed != "" {
 			v.Mood = justui.Confused
 			v.Failed = say("JustAI ist gerade nicht erreichbar", "JustAI cannot be reached right now")
@@ -201,6 +231,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		sig.Timer = true
 		sig.TimerEnds = sig.TimerEnds || t.Active && t.Left <= justTimerEnds
 	}
+	justWears(v, &sig, s.weather.Condition, cooking, len(s.timers) > 0, d.just.birthday)
 	if !sig.Busy && !sig.Music {
 		sig.Noise = loudest(spectrum.Mic, now) >= justNoise
 	}
@@ -361,7 +392,7 @@ func (d *Display) sameStroke(g touch.Gesture) bool {
 func (d *Display) justGesture(g touch.Gesture) bool {
 	d.mu.Lock()
 	zones, sheet, idle := d.just.zones, d.sheet, d.view.Phase == "idle"
-	sliding := d.just.sliding
+	sliding, big := d.just.sliding, d.just.big
 	if g.Kind == touch.Release {
 		d.just.sliding = ""
 	}
@@ -410,10 +441,12 @@ func (d *Display) justGesture(g touch.Gesture) bool {
 	}
 	switch g.Kind {
 	case touch.Hold:
-		if zone.ID == justui.SetVolume || zone.ID == justui.SetBrightness {
+		if justSlides(zone.ID) {
 			d.mu.Lock()
 			d.just.sliding = zone.ID
 			d.mu.Unlock()
+		} else if g.Moved && !sheet {
+			touch.Get().Unfollow() // a swipe beside the sliders is one
 		}
 	case touch.SwipeLeft, touch.SwipeRight:
 		if _, cooking := recipe.Open(); cooking && !sheet && zone.ID != justui.Talk {
@@ -424,6 +457,8 @@ func (d *Display) justGesture(g touch.Gesture) bool {
 			}
 		} else if !sheet && idle && g.Kind == touch.SwipeLeft {
 			d.firstSheet() // from Justy too: that is where a finger going left begins
+		} else if !sheet && idle && big != "" && zone.ID != justui.Talk {
+			d.justBig("")
 		} else if zone.ID == justui.Talk {
 			d.mu.Lock()
 			d.just.stroked = time.Now()
@@ -440,6 +475,9 @@ func (d *Display) justGesture(g touch.Gesture) bool {
 			swipeVolume(+1)
 		}
 	case touch.Tap:
+		if zone.ID != justui.Talk {
+			d.justLook(g.X, g.Y)
+		}
 		d.justTap(zone, g.X)
 	}
 	return true
@@ -464,6 +502,9 @@ func (d *Display) justTap(z justui.Zone, x int) {
 				}
 			})
 		}
+		return
+	}
+	if d.justNowTap(z, x) {
 		return
 	}
 	switch z.ID {
@@ -574,6 +615,10 @@ func (d *Display) justTap(z justui.Zone, x int) {
 // justSlide sets what z's slider is for to where the finger is; done is the finger lifting.
 func (d *Display) justSlide(z justui.Zone, x int, done bool) {
 	at := z.At(x)
+	if z.ID == justui.MusicSeek {
+		d.justSeek(at, done)
+		return
+	}
 	if z.ID == justui.SetBrightness {
 		// Never all the way down: the way back up has to be seen.
 		d.apply(true, max(5, int(at*100+0.5)), done)

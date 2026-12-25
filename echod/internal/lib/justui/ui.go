@@ -37,6 +37,20 @@ const (
 	Dancing
 	Worried // no connection
 	Cold
+	Rainy
+	Stormy // there is thunder, and he does not like it
+	Sunny
+	Yawning
+	Sneezing
+	Waving
+	Looking // around, at nothing much
+	Festive // it is somebody's birthday
+
+	// During a turn: what was asked for is done, or was not to be.
+	Nodding
+	Shaking
+
+	lastMood = Shaking
 )
 
 // Figures that can be on the screen.
@@ -53,7 +67,10 @@ type View struct {
 	Clock  string // the time, as the device writes it
 	Night  bool   // the screen is turned down for the night
 
-	Mood   Mood    // Resting shows the clock
+	Mood   Mood        // Resting shows the clock
+	Wears  Wears       // what he has on for it
+	Look   image.Point // where a finger was last, at LookAt: his eyes go there
+	LookAt time.Time
 	Level  float64 // how loud the room or the answer is, 0 to 1
 	Heard  string
 	Reply  string
@@ -70,6 +87,9 @@ type View struct {
 	Reminder    *Reminder
 	List        *List
 	Agenda      *Agenda
+	Forecast    *Forecast
+	Picture     *Picture
+	Big         string // BigMusic or BigTimer, what is large in place of the clock
 	Next        string // the next appointment, "14:30  Zahnarzt"
 	Ring        *Ring
 	Settings    *Settings
@@ -79,14 +99,21 @@ type View struct {
 }
 
 type Timer struct {
-	Name   string
-	Left   time.Duration
-	Paused bool
+	Name        string
+	Left, Total time.Duration
+	Paused      bool
+	Ours        bool // the device's own, which it can change
 }
 
 type Music struct {
-	Title, Artist string
-	Playing       bool
+	Title, Artist, Album string
+	Playing              bool
+	Cover                *image.RGBA
+	CoverKey             string // tells one cover from another
+	At, Length           time.Duration
+	CanSeek, CanSkip     bool
+	Next                 []string // the songs after it
+	Volume               float64
 }
 
 // Ring is a timer or an alarm going off.
@@ -152,6 +179,11 @@ var (
 type UI struct {
 	w, h  int
 	faces map[faceKey]font.Face
+	skies map[skyKey]*image.RGBA
+
+	// fit is the last picture at the size it is shown.
+	fit    *image.RGBA
+	fitKey string
 
 	// page is everything but the figure, kept while it says the same.
 	page    *image.RGBA
@@ -171,6 +203,10 @@ type UI struct {
 	mood    Mood
 	since   time.Time
 	settled bool
+
+	// wore is what he had on in the last frame, and looked whether his eyes were on a finger.
+	wore   Wears
+	looked bool
 
 	// on is where the figure was drawn last, and changed what the last Draw changed.
 	on, changed image.Rectangle
@@ -205,6 +241,8 @@ func (u *UI) Every(v View) time.Duration {
 		if v.Mood != Asleep || u.mood != Asleep || v.Now.Sub(u.since) < 1500*time.Millisecond {
 			return 100 * time.Millisecond
 		}
+	case v.Figure == Justy && v.looking() > 0:
+		return 50 * time.Millisecond
 	case v.Figure == Justy && !v.still():
 		still := time.Duration(restsFor(v.Mood, v.Now.Sub(u.since).Seconds()) * float64(time.Second))
 		if !u.settled || v.Mood != u.mood || still < 100*time.Millisecond {
@@ -213,6 +251,18 @@ func (u *UI) Every(v View) time.Duration {
 		return min(still, v.Now.Truncate(time.Second).Add(time.Second).Sub(v.Now))
 	}
 	return v.Now.Truncate(time.Second).Add(time.Second).Sub(v.Now)
+}
+
+// lookFor is how long his eyes stay with a finger.
+const lookFor = 2.4
+
+// looking is how far his eyes have gone to where a finger was, 0 to 1.
+func (v View) looking() float64 {
+	t := v.Now.Sub(v.LookAt).Seconds()
+	if v.LookAt.IsZero() || t < 0 || t >= lookFor || v.Mood == Asleep || !v.Mood.home() {
+		return 0
+	}
+	return max(swell(t, lookFor, 0.25), 0.001)
 }
 
 // still is whether he sleeps without a stir: a night's frames are all the same.
@@ -242,6 +292,12 @@ func (u *UI) Draw(dst *image.RGBA, v View) []Zone {
 			u.listPage(v)
 		case v.planning():
 			u.agendaPage(v)
+		case v.forecasting():
+			u.weatherPage(v)
+		case v.musicking():
+			u.musicPage(v)
+		case v.timing():
+			u.timerPage(v)
 		case v.Mood.home():
 			u.homePage(v)
 		default:
@@ -280,15 +336,15 @@ func (v View) pageKey() string {
 	}
 	timers := ""
 	for _, t := range v.Timers {
-		timers += t.Name + left(t.Left) + fmt.Sprint(t.Paused)
+		timers += t.Name + left(t.Left) + fmt.Sprint(t.Paused, t.Total, t.Ours)
 	}
 	k.Timers = nil
 	k.Said = 0
 	if v.Reply != "" && v.Mood == Speaking {
 		k.Said = math.Round(v.Said*200) / 200
 	}
-	music, ring, settings, recipe := Music{}, Ring{}, Settings{}, Recipe{}
-	pages := ""
+	ring, settings, recipe := Ring{}, Settings{}, Recipe{}
+	pages := v.keyOf()
 	if v.Reminder != nil {
 		pages += fmt.Sprint("reminder", *v.Reminder)
 	}
@@ -301,11 +357,8 @@ func (v View) pageKey() string {
 	if v.Recipe != nil {
 		recipe = *v.Recipe
 	}
-	if v.cooking() {
+	if v.cooking() || v.forecasting() {
 		k.Said, k.Heard, k.Reply = 0, "", "" // the page does not show them
-	}
-	if v.Music != nil {
-		music = *v.Music
 	}
 	if v.Ring != nil {
 		ring = *v.Ring
@@ -314,17 +367,19 @@ func (v View) pageKey() string {
 		settings = *v.Settings
 	}
 	return fmt.Sprint(k.Now, k.German, k.Figure, k.Clock, v.Now.Format("2006-01-02"), k.Night, k.Mood, "|", k.Heard, "|", k.Reply, k.Said, "|", k.Failed, "|",
-		k.Muted, k.Weather, k.Alarm, timers, music, v.Recipe != nil, recipe, v.Ring != nil, ring, v.Settings != nil, settings, k.Volume, k.ShowVolume, k.Unreachable, k.Greets, pages, k.Next)
+		k.Muted, k.Weather, k.Alarm, timers, v.Recipe != nil, recipe, v.Ring != nil, ring, v.Settings != nil, settings, k.Volume, k.ShowVolume, k.Unreachable, k.Greets, pages, k.Next)
 }
 
 // place is where the figure belongs and how large it is.
 func (u *UI) place(v View) (p point, size float64) {
 	w, h := float64(u.w), float64(u.h)
 	switch {
-	case v.cooking() || v.reminding() || v.listing() || v.planning():
+	case v.cooking() || v.reminding() || v.listing() || v.planning() || v.forecasting() || v.musicking():
 		return point{w - float64(u.s(172)), h * 0.44}, float64(u.s(250))
 	case v.Mood.home():
 		return point{w * 0.785, h * 0.49}, h * 0.42
+	case v.picturing():
+		return point{float64(u.s(118)), h - float64(u.s(112))}, float64(u.s(190))
 	case v.Mood == Speaking && v.Reply != "":
 		return point{w * 0.185, h * 0.50}, h * 0.42
 	}
@@ -341,6 +396,9 @@ func (u *UI) Same(v View) bool {
 		return true
 	}
 	if !u.settled || v.Figure != Justy || v.Mood != u.mood {
+		return false
+	}
+	if v.wearing() != u.wore || u.looked || v.looking() > 0 {
 		return false
 	}
 	if v.still() {
@@ -382,7 +440,14 @@ func (u *UI) figure(dst *image.RGBA, v View) image.Rectangle {
 		t = 0
 	}
 	if v.Figure == Justy {
-		return u.justy.draw(dst, v.Mood, v.Now, u.at.x, u.at.y+size*0.03, int(size*0.86), t, u.level)
+		u.wore, u.looked = v.wearing(), false
+		var eyes point
+		if k := v.looking(); k > 0 {
+			dx, dy := float64(v.Look.X)-u.at.x, float64(v.Look.Y)-u.at.y
+			far := max(math.Hypot(dx, dy), size/2)
+			eyes, u.looked = point{7 * k * dx / far, 6 * k * dy / far}, true
+		}
+		return u.justy.draw(dst, v.Mood, v.Now, u.at.x, u.at.y+size*0.03, int(size*0.86), t, u.level, u.wore, eyes)
 	}
 	u.orb.step(v.Mood.orb(), t, u.level)
 	return u.orb.draw(dst, u.at.x, u.at.y, size)
@@ -419,6 +484,9 @@ func (u *UI) homePage(v View) {
 		line, second = v.greeting(), white
 	}
 	text(u.page, u.face(regular, 40), line, x, middle+u.s(128), 0, second)
+	if v.Weather != "" {
+		u.zones = append(u.zones, Zone{image.Rect(x-u.s(20), middle+u.s(76), x+width(u.face(regular, 40), line)+u.s(20), middle+u.s(146)), OpenWeather})
+	}
 
 	switch {
 	case v.Unreachable != "":
@@ -438,7 +506,7 @@ func (u *UI) homePage(v View) {
 			text(u.page, f, v.say("Wecker ", "Alarm ")+v.Alarm, x, y, 0, second)
 		}
 	}
-	u.chips(v, x, u.h-u.s(112))
+	u.chips(v, x, u.h-u.s(112), u.w-u.s(88))
 	to, size := u.place(v)
 	r := int(size / 2)
 	u.zones = append(u.zones, Zone{image.Rect(int(to.x)-r, int(to.y)-r, int(to.x)+r, int(to.y)+r), Talk})
@@ -452,8 +520,8 @@ func left(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-// chips are the timers running and the music playing, in a row.
-func (u *UI) chips(v View, x, y int) {
+// chips are the timers running and the music playing, in a row from x, none past most.
+func (u *UI) chips(v View, x, y, most int) {
 	f, tall := u.face(regular, 32), u.s(68)
 	add := func(name, value string, most int) image.Rectangle {
 		name = clip(f, name, most)
@@ -469,16 +537,16 @@ func (u *UI) chips(v View, x, y int) {
 		return r
 	}
 	for i, t := range v.Timers {
-		if i == 3 {
+		if i == 3 || x > most-u.s(300) {
 			add("", fmt.Sprintf("+%d", len(v.Timers)-i), u.s(200))
 			break
 		}
-		add(t.Name, left(t.Left), u.s(200))
+		u.zones = append(u.zones, Zone{add(t.Name, left(t.Left), u.s(200)), OpenTimer})
 	}
-	if m := v.Music; m != nil && x < u.w-u.s(300) {
+	if m := v.Music; m != nil && x < most-u.s(212) {
 		name := strings.Trim(m.Title+" – "+m.Artist, " –")
 		r := image.Rect(x, y, x, y+tall)
-		name = clip(f, name, min(u.s(560), u.w-u.s(88)-x-u.s(110)))
+		name = clip(f, name, min(u.s(560), most-x-u.s(110)))
 		r.Max.X = x + width(f, name) + u.s(104)
 		pill(u.page, r, tall/2, panel)
 		cx, cy := x+u.s(38), y+tall/2
@@ -492,7 +560,8 @@ func (u *UI) chips(v View, x, y int) {
 			}
 		}
 		text(u.page, f, name, x+u.s(72), y+u.s(45), 0, soft)
-		u.zones = append(u.zones, Zone{r, PlayPause})
+		// The sign stops it and goes on with it, the name opens its page.
+		u.zones = append(u.zones, Zone{r, OpenMusic}, Zone{image.Rect(r.Min.X, r.Min.Y, x+u.s(68), r.Max.Y), PlayPause})
 	}
 }
 
@@ -524,7 +593,15 @@ func (u *UI) turnPage(v View) {
 
 // answer is what was asked and the answer beside the figure. A long one moves on as it is spoken.
 func (u *UI) answer(v View) {
-	x, w := u.s(480), u.w-u.s(480)-u.s(72)
+	if v.picturing() {
+		u.pictured(v)
+		return
+	}
+	u.words(v, u.s(480), u.w-u.s(480)-u.s(72))
+}
+
+// words are the question and the answer in a column of width w at x.
+func (u *UI) words(v View, x, w int) {
 	top, bottom := u.s(130), u.h-u.s(56)
 	small := u.face(regular, 32)
 	heard := clip(small, v.Heard, w)

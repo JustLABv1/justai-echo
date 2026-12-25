@@ -101,8 +101,64 @@ func views() map[string]View {
 				{"Samstag, 14. März", []Event{{"10:00", "Markt", false}, {"12:00", "Mittagessen", false}}},
 			}}
 		}),
+		"30-musik": with(func(v *View) {
+			v.Big, v.Mood, v.Wears.Headphones = BigMusic, Dancing, true
+			v.Music = &Music{Title: "Driving Home for Christmas", Artist: "Chris Rea", Album: "New Light Through Old Windows", Playing: true, Cover: photo(400, 400),
+				At: 83 * time.Second, Length: 242 * time.Second, CanSeek: true, CanSkip: true, Volume: 0.4, Next: []string{"Last Christmas", "Wonderful Christmastime"}}
+		}),
+		"31-musik-radio": with(func(v *View) {
+			v.Big, v.Mood = BigMusic, Dancing
+			v.Music = &Music{Title: "Ein Sender mit einem wirklich außergewöhnlich langen Namen", Artist: "Nachrichten", Volume: 0.4}
+			v.Timers = []Timer{{Name: "Nudeln", Left: 462 * time.Second}}
+		}),
+		"32-timer-gross": with(func(v *View) {
+			v.Big, v.Wears.EggTimer = BigTimer, true
+			v.Timers = []Timer{{Name: "Nudeln", Left: 462 * time.Second, Total: 600 * time.Second, Ours: true}}
+		}),
+		"33-timer-mehrere": with(func(v *View) {
+			v.Big, v.Wears.EggTimer = BigTimer, true
+			v.Timers = []Timer{{Name: "Timer", Left: 7 * time.Second, Total: 60 * time.Second, Ours: true}, {Name: "Braten", Left: 5462 * time.Second}}
+			v.Music = &Music{Title: "Driving Home for Christmas", Artist: "Chris Rea", Playing: true}
+		}),
+		"34-wetter": with(func(v *View) { v.Forecast, v.Mood, v.Wears.Umbrella = sky(true), Rainy, true }),
+		"35-wetter-antwort": with(func(v *View) {
+			v.Forecast, v.Mood, v.Level, v.Reply = sky(false), Speaking, 0.4, "Morgen wird es schön."
+		}),
+		"36-bild": with(func(v *View) {
+			v.Mood, v.Level, v.Heard = Speaking, 0.5, "Was ist der Eiffelturm?"
+			v.Reply = "Der Eiffelturm ist ein 330 Meter hoher Turm aus Eisen in Paris. Er wurde 1889 zur Weltausstellung gebaut."
+			v.Picture = &Picture{Image: photo(600, 800), Key: "a", Name: "Eiffelturm", Whose: "Wikipedia"}
+		}),
+		"37-regen":       with(func(v *View) { v.Mood, v.Wears.Umbrella = Rainy, true }),
+		"38-geburtstag":  with(func(v *View) { v.Mood, v.Wears.Birthday, v.Next = Festive, true, "Heute  Geburtstag Oma" }),
 		"16-lautstaerke": with(func(v *View) { v.ShowVolume, v.Volume = true, 0.4 }),
 	}
+}
+
+// photo stands in for a picture.
+func photo(w, h int) *image.RGBA {
+	m := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			put(m, x, y, gradient(float64(x+y)/float64(w+h), stop{0, hexColor(0x274b8f, 1)}, stop{0.5, hexColor(0xe08a5a, 1)}, stop{1, hexColor(0x3a1f4f, 1)}))
+		}
+	}
+	return m
+}
+
+func sky(hours bool) *Forecast {
+	f := &Forecast{Condition: "rainy", Temp: "8°", Read: true}
+	if hours {
+		for i, c := range []string{"rainy", "pouring", "cloudy", "partlycloudy", "clear-night", "fog"} {
+			f.Hours = append(f.Hours, Sky{When: fmt.Sprintf("%02d:00", 15+i), Condition: c, Temp: fmt.Sprint(8-i, "°"), Rain: 90 - 17*i})
+		}
+	} else {
+		f.Place = "Hamburg"
+	}
+	for i, c := range []string{"rainy", "partlycloudy", "sunny", "snowy", "lightning-rainy"} {
+		f.Days = append(f.Days, Sky{When: []string{"Heute", "Morgen", "Sonntag", "Montag", "Dienstag"}[i], Condition: c, Temp: fmt.Sprint(9-3*i, "°"), Low: fmt.Sprint(4-3*i, "°"), Rain: 20 * i})
+	}
+	return f
 }
 
 // TestPages draws every page at the sizes of the Show 5 and the Show 8. With JUSTUI_SHOTS set it leaves
@@ -125,7 +181,10 @@ func TestPages(t *testing.T) {
 				if len(zones) == 0 {
 					t.Error("nothing to touch")
 				}
-				if dir := os.Getenv("JUSTUI_SHOTS"); dir != "" && size.X == 1280 {
+				if dir := os.Getenv("JUSTUI_SHOTS"); dir != "" {
+					if size.X != 1280 {
+						name = "klein-" + name
+					}
 					f, err := os.Create(filepath.Join(dir, name+".png"))
 					if err != nil {
 						t.Fatal(err)
@@ -164,7 +223,11 @@ func TestZones(t *testing.T) {
 		{"20-letzter", 1050, 710, CloseRecipe},
 		{"23-termin", 200, 580, OpenAgenda}, {"24-erinnerung", 300, 690, ReminderLater}, {"24-erinnerung", 900, 690, ReminderDone},
 		{"25-liste", 300, 300, Tick + "2"}, {"25-liste", 200, 70, NextList}, {"25-liste", 1160, 710, Forward}, {"25-liste", 1050, 710, ""},
-		{"25-liste", 1110, 70, ClosePage}, {"26-liste-leer", 200, 70, ""}, {"27-termine", 1108, 350, Talk},
+		{"25-liste", 1110, 70, ClosePage}, {"26-liste-leer", 200, 70, ""}, {"01-ruhe", 200, 520, OpenWeather}, {"03-timer", 180, 720, OpenTimer}, {"03-timer", 700, 720, OpenMusic},
+		{"30-musik", 108, 656, MusicPrevious}, {"30-musik", 234, 656, PlayPause}, {"30-musik", 360, 656, MusicNext}, {"30-musik", 500, 540, MusicSeek}, {"30-musik", 900, 656, SetVolume},
+		{"30-musik", 1110, 70, ToClock}, {"30-musik", 1108, 350, Talk}, {"31-musik-radio", 112, 656, PlayPause}, {"32-timer-gross", 150, 710, TimerMore}, {"32-timer-gross", 420, 710, TimerPause},
+		{"32-timer-gross", 700, 710, TimerStop}, {"33-timer-mehrere", 420, 710, TimerPause}, {"33-timer-mehrere", 300, 70, OpenTimer}, {"34-wetter", 1110, 70, ClosePage},
+		{"35-wetter-antwort", 1108, 350, Stop}, {"36-bild", 900, 400, Stop}, {"27-termine", 1108, 350, Talk},
 	} {
 		if got := at(c.page, c.x, c.y); got != c.want {
 			t.Errorf("%s at %d,%d: %q, want %q", c.page, c.x, c.y, got, c.want)

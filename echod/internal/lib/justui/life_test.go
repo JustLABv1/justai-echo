@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -15,50 +16,56 @@ import (
 // none is missed: what a frame every 100 ms would show is what is on the screen.
 func TestJustyRests(t *testing.T) {
 	for mood, r := range rhythms {
-		u, often := New(1280, 800), New(1280, 800)
-		a, b := image.NewRGBA(image.Rect(0, 0, 1280, 800)), image.NewRGBA(image.Rect(0, 0, 1280, 800))
-		start := time.Date(2026, 12, 23, 14, 32, 0, 0, time.UTC)
-		frames, next, long := 0, start, 3*r.cycle
-		for at := start; at.Sub(start).Seconds() < long; at = at.Add(100 * time.Millisecond) {
-			v := View{Now: at, German: true, Figure: Justy, Clock: "14:32", Mood: mood}
-			often.Draw(b, v)
-			if u.Same(v) && !bytes.Equal(a.Pix, b.Pix) {
-				t.Fatalf("mood %d, after %v he is said to look the same and does not", mood, at.Sub(start))
-			}
-			if at.Before(next) {
-				if !bytes.Equal(a.Pix, b.Pix) {
-					t.Fatalf("mood %d, after %v he moved while the screen was not drawn", mood, at.Sub(start))
+		t.Run(strconv.Itoa(int(mood)), func(t *testing.T) {
+			t.Parallel()
+			u, often := New(1280, 800), New(1280, 800)
+			a, b := image.NewRGBA(image.Rect(0, 0, 1280, 800)), image.NewRGBA(image.Rect(0, 0, 1280, 800))
+			start := time.Date(2026, 12, 23, 14, 32, 0, 0, time.UTC)
+			frames, next, long := 0, start, 3*r.cycle
+			for at := start; at.Sub(start).Seconds() < long; at = at.Add(100 * time.Millisecond) {
+				v := View{Now: at, German: true, Figure: Justy, Clock: "14:32", Mood: mood}
+				often.Draw(b, v)
+				if u.Same(v) && !bytes.Equal(a.Pix, b.Pix) {
+					t.Fatalf("mood %d, after %v he is said to look the same and does not", mood, at.Sub(start))
 				}
-				continue
+				if at.Before(next) {
+					if !bytes.Equal(a.Pix, b.Pix) {
+						t.Fatalf("mood %d, after %v he moved while the screen was not drawn", mood, at.Sub(start))
+					}
+					continue
+				}
+				u.Draw(a, v)
+				next = at.Add(u.Every(v))
+				frames++
 			}
-			u.Draw(a, v)
-			next = at.Add(u.Every(v))
-			frames++
-		}
-		if most := int(3*(r.move*10+r.cycle-r.move)) + 45; frames > most {
-			t.Errorf("mood %d: %d frames in %v seconds, more than %d", mood, frames, long, most)
-		}
+			if most := int(3*(r.move*10+r.cycle-r.move)) + 45; frames > most {
+				t.Errorf("mood %d: %d frames in %v seconds, more than %d", mood, frames, long, most)
+			}
+		})
 	}
 }
 
 // What is drawn in part is what is drawn whole, whatever he does; by night he does nothing.
 func TestMoodsDrawnInPart(t *testing.T) {
-	for m := Resting; m <= Cold; m++ {
-		at := time.Date(2026, 12, 24, 14, 32, 0, 0, time.UTC)
-		part, whole := New(1280, 800), New(1280, 800)
-		a, b := image.NewRGBA(image.Rect(0, 0, 1280, 800)), image.NewRGBA(image.Rect(0, 0, 1280, 800))
-		for n := range 50 {
-			v := View{Now: at.Add(time.Duration(n) * 130 * time.Millisecond), Figure: Justy, Clock: "14:32"}
-			if n > 5 && n < 40 {
-				v.Mood = m
+	for m := Resting; m <= lastMood; m++ {
+		t.Run(strconv.Itoa(int(m)), func(t *testing.T) {
+			t.Parallel()
+			at := time.Date(2026, 12, 24, 14, 32, 0, 0, time.UTC)
+			part, whole := New(1280, 800), New(1280, 800)
+			a, b := image.NewRGBA(image.Rect(0, 0, 1280, 800)), image.NewRGBA(image.Rect(0, 0, 1280, 800))
+			for n := range 50 {
+				v := View{Now: at.Add(time.Duration(n) * 130 * time.Millisecond), Figure: Justy, Clock: "14:32"}
+				if n > 5 && n < 40 {
+					v.Mood = m
+				}
+				part.Draw(a, v)
+				whole.Forget()
+				whole.Draw(b, v)
+				if !bytes.Equal(a.Pix, b.Pix) {
+					t.Fatalf("mood %d, frame %d: drawn in part it differs", m, n)
+				}
 			}
-			part.Draw(a, v)
-			whole.Forget()
-			whole.Draw(b, v)
-			if !bytes.Equal(a.Pix, b.Pix) {
-				t.Fatalf("mood %d, frame %d: drawn in part it differs", m, n)
-			}
-		}
+		})
 	}
 }
 
@@ -123,7 +130,7 @@ func TestLife(t *testing.T) {
 	if l.Greets(now) {
 		t.Error("he greets before he is awake")
 	}
-	is("and is greeted", func() Mood { pass(2 * time.Second); return mood() }(), Happy)
+	is("and is greeted", func() Mood { pass(2 * time.Second); return mood() }(), Waving)
 	if !l.Greets(now) {
 		t.Error("no greeting")
 	}
@@ -160,15 +167,20 @@ func TestMoodSheet(t *testing.T) {
 		{"Schläft", Asleep, 4600 * time.Millisecond}, {"Blinzelt", Peeking, 700 * time.Millisecond}, {"Wacht auf", Waking, 620 * time.Millisecond}, {"Freut sich", Happy, 300 * time.Millisecond},
 		{"Gestreichelt", Loved, 1300 * time.Millisecond}, {"Tanzt zu Musik", Dancing, 4500 * time.Millisecond}, {"Timer gleich fertig", Excited, 200 * time.Millisecond}, {"Kein WLAN", Worried, time.Second},
 		{"Friert (Frost)", Cold, 1300 * time.Millisecond}, {"Hört zu", Listening, time.Second}, {"Denkt nach", Thinking, 1300 * time.Millisecond}, {"Hat ein Problem", Confused, time.Second},
+		{"Regen", Rainy, 1800 * time.Millisecond}, {"Gewitter", Stormy, 1080 * time.Millisecond}, {"Sonne", Sunny, 2100 * time.Millisecond}, {"Gähnt", Yawning, 1300 * time.Millisecond},
+		{"Niest", Sneezing, 1450 * time.Millisecond}, {"Winkt", Waving, 1100 * time.Millisecond}, {"Sieht sich um", Looking, 900 * time.Millisecond}, {"Geburtstag", Festive, 1700 * time.Millisecond},
+		{"Nickt", Nodding, 350 * time.Millisecond}, {"Schüttelt den Kopf", Shaking, 200 * time.Millisecond}, {"Kocht", Resting, 3 * time.Second}, {"Musik", Dancing, 4500 * time.Millisecond},
 	}
-	sheet := image.NewRGBA(image.Rect(0, 0, 4*440, 4*440))
+	sheet := image.NewRGBA(image.Rect(0, 0, 4*440, 7*440))
 	draw.Draw(sheet, sheet.Rect, image.NewUniform(black), image.Point{}, draw.Src)
 	names := New(1280, 800)
 	for i, c := range cells {
 		u, dst := New(1280, 800), image.NewRGBA(image.Rect(0, 0, 1280, 800))
 		start := time.Date(2026, 12, 24, 14, 32, 0, 0, time.UTC)
-		u.Draw(dst, View{Now: start, Figure: Justy, Mood: c.mood, Level: 0.4})
-		u.Draw(dst, View{Now: start.Add(c.at), Figure: Justy, Mood: c.mood, Level: 0.4})
+		wears := map[string]Wears{"Regen": {Umbrella: true}, "Gewitter": {Umbrella: true}, "Sonne": {Shades: true}, "Geburtstag": {Birthday: true},
+			"Kocht": {ChefHat: true, EggTimer: true}, "Musik": {Headphones: true}, "Timer gleich fertig": {EggTimer: true}}[c.name]
+		u.Draw(dst, View{Now: start, Figure: Justy, Mood: c.mood, Level: 0.4, Wears: wears})
+		u.Draw(dst, View{Now: start.Add(c.at), Figure: Justy, Mood: c.mood, Level: 0.4, Wears: wears})
 		to := image.Rect(0, 0, 440, 440).Add(image.Pt(i%4*440, i/4*440))
 		p, _ := u.place(View{Mood: c.mood})
 		draw.Draw(sheet, to, dst, image.Pt(int(p.x)-220, int(p.y)-200), draw.Src)

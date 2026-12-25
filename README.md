@@ -84,6 +84,9 @@ Sign the Echo in to Home Assistant on its setup page under **Network**. Then the
 | "Ich bin Anna, merk dir meine Stimme" | JustAI knows who asks, and keeps a chat for each |
 | "Sag allen, das Essen ist fertig" | The other Echos say it. They need the same house word, on their setup pages |
 | "Wie mache ich Pfannkuchen?" | The recipe stays on the screen; its ingredients go on the shopping list with one tap |
+| "Wie wird das Wetter?" | The next hours and days on the screen. Also a tap on the date, or for "in Rom" |
+| "Was ist ein Axolotl?" | The answer beside a picture of it, from Wikipedia |
+| "Spiel Musik", "Timer auf zehn Minuten" | The song with its cover and what comes next, or the timer, large on the screen. **Clock** or a swipe to the right puts it away, a tap on it below the clock brings it back |
 
 Reminders, voices and "aufs Handy" need a JustAI that has the switch **Speak reminders** in the settings of a voice
 device.

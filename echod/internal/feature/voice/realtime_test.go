@@ -849,3 +849,25 @@ func TestAQuickHomeAssistantToolIsWaitedFor(t *testing.T) {
 		t.Fatalf("answered %q", r[0])
 	}
 }
+
+// The screen is told what came of a tool that does something, and nothing of one that only looks.
+func TestWhatTheToolsDidIsTold(t *testing.T) {
+	was := lastAct.Load()
+	t.Cleanup(func() { lastAct.Store(was) })
+	lastAct.Store(nil)
+	g := newRTRig(t)
+	_ = g.r.Start("")
+	s := g.waitDial(t)
+	call := func(n int, name string) {
+		s.events <- realtime.Event{Kind: realtime.Call, CallID: "c", Name: name, Args: `{}`}
+		waitUntilT(t, func() bool { r, _, _ := s.snapshot(); return len(r) == n })
+	}
+	call(1, "GetLiveContext")
+	if at, _ := LastAct(); !at.IsZero() {
+		t.Error("looking something up counts")
+	}
+	call(2, "HassTurnOn")
+	if at, well := LastAct(); at.IsZero() || !well {
+		t.Error("what went well does not")
+	}
+}

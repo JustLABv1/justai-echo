@@ -13,9 +13,11 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/alarm"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/page"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/phone"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/ring"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/timer"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/llm"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/openmeteo"
 )
@@ -386,6 +388,7 @@ func deviceTools() []tool {
 					}
 					s = append(s, line)
 				}
+				showPage(page.Page{Kind: page.Weather})
 				return strings.Join(s, "; "), nil
 			}},
 	}
@@ -414,7 +417,7 @@ func weatherAt(place, date string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, days, err := openmeteo.Forecast(ctx, p.Lat, p.Lon, config.Get().Home.Fahrenheit(), 14)
+	at, days, err := openmeteo.Forecast(ctx, p.Lat, p.Lon, config.Get().Home.Fahrenheit(), 14)
 	if err != nil {
 		return "", err
 	}
@@ -435,6 +438,12 @@ func weatherAt(place, date string) (string, error) {
 	if len(s) == 0 {
 		return "", fmt.Errorf("no forecast for %s on %s: the forecast goes 14 days ahead", p.Name, date)
 	}
+	name, _, _ := strings.Cut(p.Name, ",")
+	there := &page.There{Place: name, Condition: at.Condition, Temp: fmt.Sprintf("%.0f°", at.Temp)}
+	for _, d := range days {
+		there.Days = append(there.Days, hass.Day{When: d.When, Condition: d.Condition, High: d.High, Low: d.Low, HasHigh: true, HasLow: true, Rain: d.Rain})
+	}
+	showPage(page.Page{Kind: page.Weather, There: there})
 	return "forecast for " + p.Name + ": " + strings.Join(s, "; "), nil
 }
 

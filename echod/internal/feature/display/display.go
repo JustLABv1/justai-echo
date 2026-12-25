@@ -57,6 +57,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/notify"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/page"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/phone"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/picture"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/portal"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/presence"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/recipe"
@@ -728,6 +729,7 @@ func build() *Display {
 	voice.Changed.Listen(d.changed)
 	recipe.Changed.Listen(func(struct{}) { d.wake() })
 	page.Changed.Listen(func(struct{}) { d.wake() })
+	picture.Changed.Listen(func(struct{}) { d.wake() })
 	voice.SetShownHere(func(heard string) bool { return home.Get().MatchCamera(heard) != "" })
 	media.Get().OnVolume.Listen(d.volumeMoved)
 	home.Get().FollowVolume.Listen(d.followedVolumeHeard)
