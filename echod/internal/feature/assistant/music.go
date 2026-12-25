@@ -22,9 +22,9 @@ func musicTools() []tool {
 		return nil
 	}
 	return []tool{
-		{llm.Tool{Name: "play_music", Description: "Play music from the house's music library: a song, an artist, an album or a playlist, by name. Not for radio stations.",
+		{llm.Tool{Name: "play_music", Description: "Play music from the house's music library: a song, an artist, an album or a playlist, by name. Not for radio stations. Artists with a number in their name (like Blink-182) belong here.",
 			Parameters: object(map[string]any{
-				"query":  str("What to play: a song, artist, album or playlist name, as said, without the service's name."),
+				"query":  str("What to play: a song, artist, album or playlist name, without the service's name. Numbers as digits; a name speech recognition plainly got wrong, as it is really written."),
 				"kind":   map[string]any{"type": "string", "enum": []string{"any", "artist", "album", "track", "playlist"}},
 				"source": str("The music service named in the request, as said (\"on YouTube Music\", \"from Spotify\"); empty when none was named."),
 			}, "query")},
@@ -73,7 +73,23 @@ type musicPick struct {
 // Only an exact name takes the service's word for it: a streaming service answers nearly anything with
 // something, and "Our Song" in the library should beat a cover of it there. A service search that
 // fails (a token not allowed it, a service that is gone) only means the whole library is searched.
+//
+// Numbers in a name are often heard as words ("blink one eight two"). Those are tried as digits when
+// nothing is called what was heard.
 func findMusic(ctx context.Context, c musicassistant.Client, query, kind, source string) (musicPick, error) {
+	f, err := findMusicAs(ctx, c, query, kind, source)
+	if err == nil && sameMusic(f.pick.Name, query) {
+		return f, nil
+	}
+	if digits := spokenDigits(query); digits != query {
+		if g, gerr := findMusicAs(ctx, c, digits, kind, source); gerr == nil && (err != nil || sameMusic(g.pick.Name, digits)) {
+			return g, nil
+		}
+	}
+	return f, err
+}
+
+func findMusicAs(ctx context.Context, c musicassistant.Client, query, kind, source string) (musicPick, error) {
 	kinds := []string{"artist", "album", "playlist", "track"}
 	if kind != "" && kind != "any" {
 		kinds = []string{kind}
@@ -262,12 +278,85 @@ func musicOrder(r musicassistant.Results, kind string) [][]musicassistant.Item {
 func exactMusic(r musicassistant.Results, query, kind string) (musicassistant.Item, bool) {
 	for _, g := range musicOrder(r, kind) {
 		for _, it := range g {
-			if strings.EqualFold(strings.TrimSpace(it.Name), strings.TrimSpace(query)) && it.URI != "" {
+			if sameMusic(it.Name, query) && it.URI != "" {
 				return it, true
 			}
 		}
 	}
 	return musicassistant.Item{}, false
+}
+
+// sameMusic is whether two names are the same but for case, spaces and punctuation: "Blink 182" is
+// "blink-182". Names with no letter or digit in them are compared as they are.
+func sameMusic(a, b string) bool {
+	x, y := lettersAndDigits(a), lettersAndDigits(b)
+	if x == "" || y == "" {
+		return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+	}
+	return x == y
+}
+
+func lettersAndDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, strings.ToLower(s))
+}
+
+var digitWords = map[string]string{
+	"null": "0", "eins": "1", "zwei": "2", "zwo": "2", "drei": "3", "vier": "4", "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9",
+	"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+}
+
+// spokenDigits is s with two or more digits said in a row written as one number. One alone stays a
+// word, as it is in most names.
+func spokenDigits(s string) string {
+	var out, words []string
+	number := ""
+	flush := func() {
+		if len(words) > 1 {
+			out = append(out, number)
+		} else {
+			out = append(out, words...)
+		}
+		words, number = nil, ""
+	}
+	for _, w := range strings.Fields(s) {
+		if d, ok := digitWords[strings.ToLower(strings.Trim(w, ".,-"))]; ok {
+			words, number = append(words, w), number+d
+			continue
+		}
+		flush()
+		out = append(out, w)
+	}
+	flush()
+	if joined := strings.Join(out, " "); joined != strings.Join(strings.Fields(s), " ") {
+		return joined
+	}
+	return s
+}
+
+// notAStation is for a station that was not found where there is a music library: the name may be an
+// artist's or a song's. One the library has by exactly that name is played; else the answer says to
+// look there, rather than telling the person there is no such station.
+func notAStation(name string) (string, error) {
+	c, _, err := maClient()
+	if err != nil {
+		return "", fmt.Errorf("no station called %q was found", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if f, err := findMusic(ctx, c, name, "any", ""); err == nil && (sameMusic(f.pick.Name, name) || sameMusic(f.pick.Name, spokenDigits(name))) {
+		pctx, pcancel := context.WithTimeout(context.Background(), maStartWait+15*time.Second)
+		defer pcancel()
+		if err := playOnMA(pctx, f.pick.URI); err != nil {
+			return "", err
+		}
+		return f.said(), nil
+	}
+	return "", fmt.Errorf("no station called %q was found. It may be an artist, song or album: call play_music with it now, before answering", name)
 }
 
 // firstMusic is the first of the kind asked for, else of any, by musicOrder.

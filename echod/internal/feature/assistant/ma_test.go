@@ -51,6 +51,12 @@ func (f *fakeLibrary) serve(t *testing.T) string {
 			}
 			f.played = append(f.played, body.Args["media"].(string))
 			w.Write([]byte("null"))
+		case "music/search":
+			if q, _ := body.Args["search_query"].(string); strings.Contains(q, "182") {
+				w.Write([]byte(`{"artists":[{"uri":"library://artist/182","name":"blink-182","media_type":"artist"}]}`))
+				return
+			}
+			w.Write([]byte("{}"))
 		default:
 			w.Write([]byte("null"))
 		}
@@ -217,5 +223,29 @@ func TestAFrequencyStaysLocal(t *testing.T) {
 		if isFrequency(q) != want {
 			t.Errorf("isFrequency(%q) = %v", q, !want)
 		}
+	}
+}
+
+// A name no station has is looked for among the music: an artist by that name is played, and
+// otherwise the model is told to look there rather than to say there is no such station.
+func TestAnArtistTakenForAStation(t *testing.T) {
+	f := &fakeLibrary{available: true, startsIn: 1}
+	withLibrary(t, f)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("[]")) }))
+	t.Cleanup(srv.Close)
+	t.Cleanup(radiobrowser.UseServers(srv.URL))
+
+	got, err := playRadio("Blink eins acht zwei")
+	if err != nil || !strings.Contains(got, "music by blink-182") {
+		t.Errorf("said %q (%v)", got, err)
+	}
+	if len(f.played) != 1 || f.played[0] != "library://artist/182" {
+		t.Errorf("the library was given %v", f.played)
+	}
+	if _, err := playRadio("Blinkt achtzig"); err == nil || !strings.Contains(err.Error(), "play_music") {
+		t.Errorf("a name nothing has: %v", err)
+	}
+	if len(f.played) != 1 {
+		t.Errorf("played %v", f.played)
 	}
 }
