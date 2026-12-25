@@ -10,7 +10,9 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/picture"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/recipe"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/llm"
 )
 
@@ -21,7 +23,7 @@ func justTools() []tool {
 	if !config.Get().Realtime.JustAI() {
 		return nil
 	}
-	return slices.Concat(musicButtons(), recipeTools(), houseTools(), agendaTools(), reminderTools(), briefingTools(), announceTools())
+	return slices.Concat(musicButtons(), recipeTools(), houseTools(), agendaTools(), reminderTools(), briefingTools(), announceTools(), pictureTools())
 }
 
 // The device's music, for the tests to stand in for.
@@ -241,3 +243,30 @@ func cooking() string {
 	s.WriteString(" \"Next\" or \"weiter\" means recipe_page, unless they speak of the music.")
 	return s.String()
 }
+
+// askPicture gets a picture; the tests have their own.
+var askPicture = picture.Ask
+
+func pictureTools() []tool {
+	if !onScreen() {
+		return nil
+	}
+	return []tool{{llm.Tool{Name: "show_picture", Description: "Put a picture beside your answer on this device's screen. Call it first, once, when the answer is about one person, animal, plant, place, building, work of art, planet or thing " +
+		"that somebody would like to see (who is, what is, what does it look like). Not for the weather, music, recipes, the house, times or sums, and nothing unfit for children. Then answer as usual, without mentioning the picture.",
+		Parameters: object(map[string]any{"of": str("Its name, as its Wikipedia article is called in the person's language, like Eiffelturm.")}, "of")},
+		func(a map[string]any) (string, error) {
+			of := strings.TrimSpace(argString(a, "of"))
+			if of == "" {
+				return "", errors.New("a picture of what?")
+			}
+			lang, _, _ := strings.Cut(strings.ToLower(config.Get().Screen.Language), "-")
+			if len(lang) != 2 {
+				lang = "en"
+			}
+			askPicture(lang, of)
+			return "the picture is on its way to the screen; answer now", nil
+		}}}
+}
+
+// What changes nothing is nothing to nod at.
+func init() { voice.OnlyLooks = func(name string) bool { return allowedAfterWeb[name] } }

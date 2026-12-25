@@ -235,6 +235,7 @@ type justy struct {
 	size   int
 	layers map[Mood]*justyLayers
 	outfit string
+	on     Wears
 	wears  *image.RGBA
 	// wearsAt is where in it there is anything.
 	wearsAt image.Rectangle
@@ -248,6 +249,8 @@ type pose struct {
 	eyes              [2]eye
 	lookX, lookY      float64
 	blush             float64 // how red his cheeks are
+	mouth             float64 // how wide it is open; shut, he has none
+	dim               float64 // how much of his eyes is behind glasses
 }
 
 type eye struct {
@@ -284,6 +287,8 @@ func poseOf(mood Mood, t, level float64) pose {
 		p.lookX, p.lookY = glance(math.Mod(t, 5) / 5)
 	case Confused:
 		p.eyes = [2]eye{{wide: 1, tall: 0.65, turn: 22}, {wide: 1, tall: 0.65, turn: -22}}
+	case Nodding, Shaking:
+		p.answering(mood, began)
 	default:
 		p.atHome(mood, began)
 	}
@@ -314,7 +319,7 @@ func glance(at float64) (x, y float64) {
 	return 0, 0
 }
 
-func (j *justy) draw(dst *image.RGBA, mood Mood, day time.Time, cx, cy float64, size int, t, level float64) (on image.Rectangle) {
+func (j *justy) draw(dst *image.RGBA, mood Mood, day time.Time, cx, cy float64, size int, t, level float64, wears Wears, eyesTo point) (on image.Rectangle) {
 	if j.size != size {
 		j.size, j.layers, j.outfit, j.wears = size, map[Mood]*justyLayers{}, "", nil
 	}
@@ -323,13 +328,17 @@ func (j *justy) draw(dst *image.RGBA, mood Mood, day time.Time, cx, cy float64, 
 		l = newLayers(mood.colors(), size)
 		j.layers[mood.colors()] = l
 	}
-	if o := outfitFor(day); o != j.outfit {
-		j.outfit, j.wears = o, loadOutfit(o, size)
+	if o := outfitFor(day); o != j.outfit || wears != j.on {
+		j.outfit, j.on, j.wears = o, wears, dress(o, wears, size)
 		if j.wears != nil {
 			j.wearsAt = covered(j.wears)
 		}
 	}
 	p, k := poseOf(mood, t, level), justyW/float64(size)
+	p.lookX, p.lookY = p.lookX+eyesTo.x, p.lookY+eyesTo.y
+	if wears.Shades && !wears.Umbrella {
+		p.dim = 0.72
+	}
 
 	// The glow stays where he is without his turning; it is too soft to tell. It is light: it is added to
 	// what is there, so words in it stay readable.
@@ -425,7 +434,23 @@ func (j *justy) draw(dst *image.RGBA, mood Mood, day time.Time, cx, cy float64, 
 			cheek(dst, middleX+x*cos-y*sin, middleY+x*sin+y*cos, 7.5/k, 4.5/k, 0.75*p.blush)
 		}
 	}
+	if p.mouth > 0 {
+		x, y := p.lookX/k, (21+p.lookY)/k
+		mouth(dst, middleX+x*cos-y*sin, middleY+x*sin+y*cos, (3.2+1.6*p.mouth)/k, 7.5*p.mouth/k)
+	}
 	return lit.Union(area).Union(drawMarks(dst, inTheAir(mood, t), cx, cy, k))
+}
+
+func mouth(dst *image.RGBA, cx, cy, rx, ry float64) {
+	r := image.Rect(int(cx-rx)-1, int(cy-ry)-1, int(cx+rx)+2, int(cy+ry)+2).Intersect(dst.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			d := (ellipseAt(float64(x)+0.5, float64(y)+0.5, cx, cy, rx, max(ry, 1)) - 1) * min(rx, max(ry, 1))
+			if a := clamp(0.5-d, 0, 1); a > 0 {
+				blend(dst.Pix[dst.PixOffset(x, y):], inMouth, a)
+			}
+		}
+	}
 }
 
 func cheek(dst *image.RGBA, cx, cy, rx, ry, ink float64) {
@@ -466,6 +491,14 @@ func shadowAt(d float64) float64 { return falloff[int(clamp(d+4, 0, 8)*16)] }
 
 // eyesAt puts what his eyes and the light around them are at (x, y) over out.
 func (p *pose) eyesAt(out []uint8, x, y, k float64) {
+	if p.dim > 0 {
+		was := [3]uint8{out[0], out[1], out[2]}
+		defer func() {
+			for c := range was {
+				out[c] = uint8(float64(out[c])*(1-p.dim) + float64(was[c])*p.dim)
+			}
+		}()
+	}
 	middle := 0.485*justyH + p.lookY
 	for i := range p.eyes {
 		e := &p.eyes[i]

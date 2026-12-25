@@ -18,6 +18,10 @@ type Life struct {
 
 	greet      bool
 	greetUntil time.Time
+
+	yawned bool      // he has, since he got tired
+	whimAt time.Time // when he does the next thing for no reason, and how many he has done
+	whims  int
 }
 
 // Signals is what the device knows this moment.
@@ -33,6 +37,8 @@ type Signals struct {
 	Timer                 bool // a timer runs
 	TimerEnds             bool // and is about to ring
 	Cold                  bool // it freezes outside
+	Rain, Storm, Sun      bool // and what else it does there
+	Birthday              bool // it is somebody's
 
 	Dark, LightKnown bool // the room's light
 	Near             bool // the camera sees somebody, if it may
@@ -57,6 +63,8 @@ const (
 var lasts = map[Mood]time.Duration{
 	Waking: 1800 * time.Millisecond, Happy: 2400 * time.Millisecond, Loved: 3500 * time.Millisecond,
 	Curious: 3 * time.Second, Peeking: 3 * time.Second,
+	Yawning: 2800 * time.Millisecond, Sneezing: 2300 * time.Millisecond, Waving: 2600 * time.Millisecond,
+	Looking: 3400 * time.Millisecond, Festive: 4 * time.Second,
 }
 
 func (l *Life) pass(m Mood, now time.Time) { l.short, l.until = m, now.Add(lasts[m]) }
@@ -123,7 +131,7 @@ func (l *Life) Mood(s Signals) Mood {
 	}
 	if l.greet && (l.short == Resting || !s.Now.Before(l.until)) {
 		l.greet, l.greetUntil = false, s.Now.Add(greetFor)
-		l.pass(Happy, s.Now)
+		l.pass(Waving, s.Now)
 	}
 	if l.short != Resting && s.Now.Before(l.until) {
 		return l.short
@@ -142,6 +150,9 @@ func (l *Life) Mood(s Signals) Mood {
 		}
 		return Asleep
 	}
+	if quiet < tired {
+		l.yawned = false
+	}
 	switch {
 	case s.TimerEnds:
 		return Excited
@@ -150,15 +161,56 @@ func (l *Life) Mood(s Signals) Mood {
 	case s.Music:
 		return Dancing
 	case quiet >= tired && !s.Timer:
+		if !l.yawned {
+			l.yawned = true
+			l.pass(Yawning, s.Now)
+			return Yawning
+		}
 		return Drowsy
 	case s.Noise && s.Now.Sub(l.peeked) >= peekEach:
 		l.peeked = s.Now
 		l.pass(Curious, s.Now)
 		return Curious
+	}
+	if m, ok := l.whim(s); ok {
+		l.pass(m, s.Now)
+		return m
+	}
+	switch {
+	case s.Storm:
+		return Stormy
+	case s.Rain:
+		return Rainy
 	case s.Cold:
 		return Cold
+	case s.Sun:
+		return Sunny
 	}
 	return Resting
+}
+
+// whims are the little things he does for no reason, one after the other.
+var whims = []Mood{Looking, Sneezing, Waving, Looking, Yawning}
+
+// whim is one of them, about once a minute while he is awake.
+func (l *Life) whim(s Signals) (Mood, bool) {
+	if l.whimAt.IsZero() || s.Now.Sub(l.whimAt) > 5*time.Second { // he was busy with something else
+		l.whimAt = s.Now.Add(l.pause())
+	}
+	if s.Now.Before(l.whimAt) {
+		return Resting, false
+	}
+	m := whims[l.whims%len(whims)]
+	if s.Birthday && l.whims%2 == 0 {
+		m = Festive
+	}
+	l.whims++
+	l.whimAt = s.Now.Add(l.pause())
+	return m, true
+}
+
+func (l *Life) pause() time.Duration {
+	return 40*time.Second + time.Duration(40*orbHash(l.whims))*time.Second
 }
 
 // Greets is whether he is saying hello to somebody who came.

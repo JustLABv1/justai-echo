@@ -43,13 +43,13 @@ func TestAgendaByDay(t *testing.T) {
 
 func TestSheetsInARow(t *testing.T) {
 	list := func(e string) page.Page { return page.Page{Kind: page.List, Entity: e} }
-	all := []page.Page{list("todo.a"), list("todo.b"), {Kind: page.Agenda}}
+	all := []page.Page{list("todo.a"), list("todo.b"), {Kind: page.Agenda}, {Kind: page.Weather}}
 	for _, c := range []struct {
 		from page.Page
 		by   int
 		want int
 	}{{list("todo.a"), 1, 1}, {list("todo.b"), 1, 2}, {page.Page{Kind: page.Agenda, From: time.Now()}, -1, 1},
-		{page.Page{Kind: page.Agenda}, 1, 3}, {list("todo.a"), -1, -1}, {list("todo.gone"), 1, 0}} {
+		{page.Page{Kind: page.Agenda}, 1, 3}, {page.Page{Kind: page.Weather}, -1, 2}, {list("todo.a"), -1, -1}, {list("todo.gone"), 1, 0}} {
 		if got := sheetAfter(all, c.from, c.by); got != c.want {
 			t.Errorf("%+v by %d: %d, want %d", c.from, c.by, got, c.want)
 		}

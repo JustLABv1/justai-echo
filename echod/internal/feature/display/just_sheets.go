@@ -13,7 +13,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/justui"
 )
 
-// The lists and appointments on JustAI's screen (feature/page), from what feature/home keeps of them.
+// The lists, the appointments and the weather on JustAI's screen (feature/page), from what feature/home keeps of them.
 
 // justDays is how far ahead the appointments go, and justMost how many there are.
 const (
@@ -42,10 +42,15 @@ func (d *Display) justSheet(v *justui.View, now time.Time) {
 		if len(h.CalendarSources()) > 0 {
 			l.Lists++ // the appointments come after the last
 		}
+		if hasSky() {
+			l.Lists++ // and then the weather
+		}
 		for _, i := range items {
 			l.Items = append(l.Items, justui.Item{ID: i.UID, Text: i.Summary})
 		}
 		v.List = l
+	case page.Weather:
+		v.Forecast = justForecast(p, now, v.German)
 	case page.Agenda:
 		from := now
 		if p.From.After(now) {
@@ -113,6 +118,7 @@ func (d *Display) nextEvent(now time.Time, german bool) string {
 	line := ""
 	if events, _, ok := h.CalendarUpcoming(now, 2, 20); ok {
 		line = nextOf(events, now, german)
+		d.just.birthday = birthdayIn(events, now)
 	}
 	d.just.next, d.just.nextKey = line, key
 	return line
@@ -153,10 +159,15 @@ func (d *Display) firstSheet() {
 		page.Show(page.Page{Kind: page.List, Entity: lists[0]})
 	case len(h.CalendarSources()) > 0:
 		page.Show(page.Page{Kind: page.Agenda})
+	case hasSky():
+		page.Show(page.Page{Kind: page.Weather})
 	}
 }
 
-// turnSheet goes from a list to the one after it, and from the last to the appointments, or the other way.
+// hasSky is whether the weather here is known.
+func hasSky() bool { return home.Get().Weather().Condition != "" }
+
+// turnSheet goes from a list to the one after it, from the last to the appointments and then to the weather, or the other way.
 // Back from the first is the clock. It reports whether there was somewhere to go.
 func turnSheet(by int) bool {
 	p, ok := page.Open()
@@ -170,6 +181,9 @@ func turnSheet(by int) bool {
 	}
 	if len(h.CalendarSources()) > 0 {
 		all = append(all, page.Page{Kind: page.Agenda})
+	}
+	if hasSky() || p.Kind == page.Weather {
+		all = append(all, page.Page{Kind: page.Weather})
 	}
 	to := sheetAfter(all, p, by)
 	switch {
@@ -186,6 +200,6 @@ func turnSheet(by int) bool {
 // sheetAfter is where among all the page by steps from p is; one that is not among them is before the first.
 func sheetAfter(all []page.Page, p page.Page, by int) int {
 	return slices.IndexFunc(all, func(o page.Page) bool {
-		return o.Kind == p.Kind && (o.Kind == page.Agenda || o.Entity == p.Entity)
+		return o.Kind == p.Kind && (o.Kind != page.List || o.Entity == p.Entity)
 	}) + by
 }

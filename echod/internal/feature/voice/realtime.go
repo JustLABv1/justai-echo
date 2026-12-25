@@ -691,6 +691,40 @@ func (r *rtBackend) refreshHA(token string, ask bool) <-chan struct{} {
 // call runs a function the model called, under the turn's lockout: the device's own and the add-ons'
 // commands through the gate, Home Assistant's through its MCP server once the gate allows it.
 func (r *rtBackend) call(t *rtTurn, name, args string) string {
+	out := r.run(t, name, args)
+	ht, fromHA := t.tools[name]
+	if fromHA && (ht.ReadOnly() || readOnlyTools[name]) || !fromHA && OnlyLooks(name) {
+		return out // nothing was to be done
+	}
+	switch {
+	case out == haTool.running, out == addonTool.running: // nobody knows yet
+	default:
+		lastAct.Store(&act{at: r.now(), well: !strings.HasPrefix(out, "error:") && !strings.HasPrefix(out, "refused")})
+	}
+	return out
+}
+
+// OnlyLooks is whether one of the device's own tools only finds something out; feature/assistant, whose
+// tools they are, says so.
+var OnlyLooks = func(string) bool { return true }
+
+// act is something the model did, and whether it went well.
+type act struct {
+	at   time.Time
+	well bool
+}
+
+var lastAct atomic.Pointer[act]
+
+// LastAct is when a tool that does something was last through, and whether it did it: for the screen.
+func LastAct() (at time.Time, well bool) {
+	if a := lastAct.Load(); a != nil {
+		return a.at, a.well
+	}
+	return time.Time{}, false
+}
+
+func (r *rtBackend) run(t *rtTurn, name, args string) string {
 	if t.gate == nil {
 		return "error: no tools are available"
 	}

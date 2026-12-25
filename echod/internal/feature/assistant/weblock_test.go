@@ -183,7 +183,7 @@ func TestAllowedAfterWebNamesRealTools(t *testing.T) {
 		have[tl.Name] = true
 	}
 	for name := range allowedAfterWeb {
-		if !have[name] && (name != "show_page" || onScreen()) { // a page needs a screen to be on
+		if !have[name] && (name != "show_page" && name != "show_picture" || onScreen()) { // these need a screen to be on
 			t.Errorf("%s is allowed after the web but is no tool", name)
 		}
 	}

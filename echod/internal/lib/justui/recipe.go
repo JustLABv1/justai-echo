@@ -57,7 +57,7 @@ func (u *UI) recipePage(v View) {
 	top, bottom := u.s(166), y0-u.s(24)
 	if len(v.Timers) > 0 || v.Music != nil {
 		bottom -= u.s(84)
-		u.chips(v, x, bottom+u.s(12))
+		u.chips(v, x, bottom+u.s(12), u.w-u.s(88))
 	}
 	if r.At == 0 {
 		u.ingredients(r.Ingredients, image.Rect(x, top, x+w, bottom))

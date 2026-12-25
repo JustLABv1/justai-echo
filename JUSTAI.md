@@ -43,6 +43,15 @@ TECHO5 is MIT licensed, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Both stay i
   timer, and the page stays while somebody talks to JustAI. It is put away by "Fertig", or after three hours
   untouched.
 
+- **Music and timers** take the clock's place while they last (`lib/justui/now.go`, `feature/display/just_now.go`): what
+  began last is large, unless it was put away. By night music stays small.
+- **The weather** has a page of its own, for here or for a place somebody asks about.
+- **Pictures with an answer** (`feature/picture`, `lib/wiki`) come from Wikipedia, those under a free license only. What
+  is asked for there is the name of the thing the answer is about, from the device itself; nothing else is sent.
+- **Justy dresses for what goes on** (`lib/justui/props.go`): umbrella, sunglasses, chef's hat, headphones, egg timer, and
+  a cake when the calendar has a birthday today. He nods when something worked and shakes his head when it did not,
+  looks to where a finger was, and now and then waves, yawns, sneezes or looks about.
+
 - **The house by voice** (`feature/house`, `feature/assistant/house.go`): straight to Home Assistant, not through its
   MCP server. The model is given the rooms and what is in them, so a light takes one call. What is allowed is kept
   in `house` in the settings and set on the setup page only.
