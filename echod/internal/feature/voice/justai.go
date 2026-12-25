@@ -1,13 +1,16 @@
 package voice
 
 import (
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/activity"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/wakeword"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/mic"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
 )
 
 // JustAI answers through realtime voice (realtime.go), whose events its server speaks. What is its own is
@@ -120,4 +123,77 @@ func onlyStop(text, wakePhrase string) bool {
 		words = words[len(wake):]
 	}
 	return slices.Contains(justAIStops, strings.Join(words, " "))
+}
+
+// Ask puts a question to JustAI that nobody spoke, and has the answer said and shown as any other: the look
+// at the day after an alarm. Nothing is asked while a turn is open.
+func (v *Voice) Ask(text string) { v.turn.post(event{kind: evAsk, text: text}) }
+
+// ask opens the turn of Ask, which begins where a spoken one has been heard. It reports whether it did.
+func (c *conversation) ask(text string) bool {
+	if text == "" || c.phase != phaseIdle || c.pending != nil || c.deciding != nil || c.watch != nil || micTaken() || !config.Get().Realtime.JustAI() {
+		return false
+	}
+	rt, ok := c.backendFor(0).(*rtBackend)
+	if !ok || !rt.Ready() {
+		return false
+	}
+	c.be, c.slot = rt, 0
+	c.followUp, c.woke, c.asked, c.followUps, c.opened = false, false, false, 0, c.now()
+	c.lookHere, c.lateRun, c.closing, c.closingExact = false, false, false, false
+	c.overRing, c.overVideo = false, videoRunning()
+	c.hold(true)
+	phrase, _ := c.phraseFor(0)
+	c.turn = c.log.Begin(1, phrase, activity.Button)
+	gen := rt.generation()
+	c.send("start", func() error { return rt.startWith(gen, nil, text) })
+	c.shown, c.reply = State{}, reply{}
+	c.enter(phaseThinking)
+	c.arm(wakeword.MaxThink(0))
+	c.showPhase(wakeword.ThinkingEffect(0))
+	slog.Info("asking JustAI by itself")
+	return true
+}
+
+// How sure the device has to be of a wake word when JustAI answers, which hears it again and turns down what
+// was none. The model of Hey Justy is slower to be sure than the others. In voices and rooms it was not trained
+// on it heard 62 of 100 at 0.80 and 56 at 0.85, where Alexa's hears 56, and took one word an hour of talk
+// without a pause for its own at 0.80, half as many at 0.85: few enough for JustAI's second look.
+const (
+	justAIThreshold = 0.90
+	justyThreshold  = 0.80
+)
+
+func thresholdFor(id string) float64 {
+	if id == wake.Justy {
+		return justyThreshold
+	}
+	return justAIThreshold
+}
+
+// fitThreshold gives slot what its word needs, unless somebody has set it to something of their own.
+func fitThreshold(slot int, id string) {
+	c := config.Get()
+	if id == "" || !c.Realtime.JustAI() {
+		return
+	}
+	switch at := c.Wake.Slot(slot).Threshold; at {
+	case config.DefaultThreshold, justAIThreshold, justyThreshold:
+		if want := thresholdFor(id); at != want {
+			if err := config.Set().Wake(slot).Threshold(want); err != nil {
+				slog.Error("saving the wake threshold failed", "slot", slot+1, "err", err)
+			}
+		}
+	}
+}
+
+// FitThresholds does it for every slot: the device has just been paired.
+func FitThresholds() {
+	for i, w := range config.Get().Wake.Words {
+		id := w.ID
+		if id == "" {
+			id = wake.DefaultModel
+		}
+		fitThreshold(i, id)
+	}
 }

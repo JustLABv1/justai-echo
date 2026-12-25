@@ -68,6 +68,8 @@ type Config struct {
 	Maintenance    Maintenance    `json:"maintenance,omitzero"`
 	SetupPage      SetupPage      `json:"setup_page,omitzero"`
 	JustUI         JustUI         `json:"just_ui,omitzero"`
+	House          House          `json:"house,omitzero"`
+	Briefing       Briefing       `json:"briefing,omitzero"`
 }
 
 // Defaults is a device nobody has set anything on.

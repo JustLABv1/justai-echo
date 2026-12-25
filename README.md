@@ -1,8 +1,8 @@
 # JustAI for Echo
 
 Turns an unlocked Amazon Echo into a voice device for your own [JustAI](https://github.com/JustLABv1/justai):
-say the wake word, ask, get a spoken answer. Timers, alarms, music, radio and recipes work by voice, and an
-Echo Show shows JustAI's orb or Justy.
+say the wake word, ask, get a spoken answer. Lights and devices, timers, alarms, reminders, lists, appointments,
+music, radio and recipes work by voice, and an Echo Show shows JustAI's orb or Justy.
 
 It is based on [TECHO5](https://github.com/HuskerMinion/techo5) by HuskerMinion, which replaces Amazon's
 software on the Echo. TECHO5 brings the kernel, the drivers and most of what the device can do; this project
@@ -62,6 +62,33 @@ To see first what it would do, end the command with `| sh -s -- --check'`.
 Open the Echo's setup page, choose **Voice**, then **JustAI**, and type the address of your JustAI. The code it
 shows goes into JustAI under **Profile, Voice devices**. That is all: the Echo now answers with JustAI.
 
+### 4. Your home (optional)
+
+Sign the Echo in to Home Assistant on its setup page under **Network**. Then these work by voice:
+
+- **Lights and devices**: "Mach das Licht im Wohnzimmer aus", "Heizung auf 21 Grad", "Ist das Fenster im Bad offen?".
+  Under **Voice, Your home** you choose what is allowed. Unlocking doors, opening garages and gates, turning an
+  alarm off, and scripts are not, until you tick them there. Voice cannot change that.
+- **Lists and appointments**: "Setz Milch auf die Einkaufsliste", "Was steht morgen an?", "Trag Zahnarzt am Freitag um
+  halb drei ein". On a screen, swipe left on the clock for your lists and appointments, right to go back, and tap
+  what is done.
+
+### What to try
+
+| Say | What happens |
+| --- | --- |
+| "Erinner mich um sechs an die Wäsche" | JustAI says it at six and shows it until somebody says "erledigt" |
+| "Guten Morgen" | Weather, appointments, reminders and news. Also by itself after the alarm: **Voice, Look at the day** |
+| "Schick mir das aufs Handy" | The answer is in your JustAI notifications, to read on |
+| "Ich bin Anna, merk dir meine Stimme" | JustAI knows who asks, and keeps a chat for each |
+| "Sag allen, das Essen ist fertig" | The other Echos say it. They need the same house word, on their setup pages |
+| "Wie mache ich Pfannkuchen?" | The recipe stays on the screen; its ingredients go on the shopping list with one tap |
+
+Reminders, voices and "aufs Handy" need a JustAI that has the switch **Speak reminders** in the settings of a voice
+device.
+
+The wake word is chosen on the setup page or under Settings on the screen. **Hey Justy** is one of them.
+
 ## Updates
 
 New releases come over the air. Once an Echo is connected to JustAI it installs them by itself between 2 and 5 in
@@ -88,6 +115,7 @@ installing TECHO5 again with its installer.
 - [docs/releasing.md](docs/releasing.md): making a release
 - [README.techo5.md](README.techo5.md): TECHO5's own README
 
-TECHO5 is MIT licensed: [LICENSE](LICENSE), [NOTICE](NOTICE). Justy and the JustAI name belong to JustLAB. The systems in the
+TECHO5 is MIT licensed: [LICENSE](LICENSE), [NOTICE](NOTICE). The wake word file "Hey Justy" is for
+non-commercial use only ([its license](echod/internal/lib/wake/own/LICENSE)). Justy and the JustAI name belong to JustLAB. The systems in the
 releases hold programs and kernels under other licenses, the GPL among them; their source is in the
 [`sources-…` releases](https://github.com/JustLABv1/justai-echo/releases).

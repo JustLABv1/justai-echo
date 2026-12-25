@@ -41,6 +41,10 @@ type Reminder struct {
 	Label string
 	From  string // the device it was set on; this device's own name for one of its own
 	At    time.Time
+
+	// Done, when it has one, is told that somebody dealt with it here, instead of the other devices: a
+	// reminder kept elsewhere (feature/justlink), which tells them itself.
+	Done func()
 }
 
 // dest is where else a reminder goes: every device, some by name, or (the zero value) nowhere.
@@ -143,6 +147,25 @@ func (f *Feature) show(r Reminder, sentTo dest) {
 	safe.Go("reminder", func() { f.say(r.Label) })
 }
 
+// Put is a reminder kept elsewhere coming due (Reminder.Done): shown, and heard unless quiet. Where
+// there is no screen to keep it on, it is only heard.
+func (f *Feature) Put(r Reminder, quiet bool) {
+	r.From = config.Get().Device.Name
+	if !quiet {
+		f.show(r, dest{})
+		return
+	}
+	if f.keep {
+		f.mu.Lock()
+		f.showing, f.sentTo = &r, dest{}
+		f.mu.Unlock()
+		f.Changed.Emit(struct{}{})
+	}
+}
+
+// TakeDown takes a reminder off the screen that is over elsewhere.
+func (f *Feature) TakeDown(id string) { f.dismiss(id) }
+
 // Showing is the reminder on the screen, if there is one.
 func (f *Feature) Showing() (Reminder, bool) {
 	f.mu.Lock()
@@ -168,6 +191,10 @@ func (f *Feature) Stop() bool {
 	slog.Info("reminder stopped", "id", r.ID)
 	f.Changed.Emit(struct{}{})
 
+	if r.Done != nil {
+		safe.Go("reminder", r.Done)
+		return true
+	}
 	if r.From != config.Get().Device.Name {
 		sentTo = dest{all: true}
 	}
@@ -229,7 +256,16 @@ func SayOr(words string, unheard func()) { sayVia(words, unheard) }
 // text "false" for it, and a template renders to a real false (#58).
 func sayThroughHA(label string) { sayVia(label, nil) }
 
+// ownVoice says words without Home Assistant, and reports whether it does.
+var ownVoice = func(string) bool { return false }
+
+// SetVoice gives the device a voice of its own, asked before Home Assistant's: JustAI's.
+func SetVoice(say func(words string) bool) { ownVoice = say }
+
 func sayVia(label string, unheard func()) {
+	if ownVoice(label) {
+		return
+	}
 	component.CallService.Emit(component.Call{
 		Service:   "assist_satellite.announce",
 		Data:      map[string]string{"entity_id": satellite(), "message": label},

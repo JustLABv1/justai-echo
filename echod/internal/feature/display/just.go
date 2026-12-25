@@ -13,12 +13,17 @@ import (
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/assistant"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/firmware"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/justlink"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/mute"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/page"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/phone"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/presence"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/recipe"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/remind"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/ring"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/timer"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
@@ -44,7 +49,7 @@ import (
 var justTheme = preset("JustAI", 0x000000, 0x4f7cff, 0xffffff, 0xa8a8b0, 0x1e1e22)
 
 // justWords are the wake words offered on the screen, those the device has.
-var justWords = []string{"justy", "hey_justy", "alexa"}
+var justWords = []string{wake.Justy, "alexa"}
 
 // justScreen is what is kept between frames. zones and sliding are the touch goroutine's too, under d.mu.
 type justScreen struct {
@@ -60,9 +65,19 @@ type justScreen struct {
 
 	// life is what Justy does between turns, mood the last of it, and touched and stroked the last finger
 	// and the last one across him (under d.mu).
+	// next is the next appointment as it is on the clock's page, worked out once a minute (nextEvent).
+	next    string
+	nextKey string
+	// listed is the recipe whose ingredients were put on the shopping list from the screen.
+	listed string
+
 	life             justui.Life
 	mood             justui.Mood
 	touched, stroked time.Time
+
+	// strokeFrom and strokeAt are the vertical swipe that turned a page last (sameStroke).
+	strokeFrom image.Point
+	strokeAt   time.Time
 }
 
 const (
@@ -89,7 +104,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 	night := d.nightGlow
 	brightness := d.ceiling
 	network := d.wifi.status.SSID
-	touched, stroked := d.just.touched, d.just.stroked
+	touched, stroked, listed := d.just.touched, d.just.stroked, d.just.listed
 	d.mu.Unlock()
 	if follow || was {
 		touch.Get().SetFollow(follow)
@@ -137,11 +152,23 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		}
 		v.Music = &justui.Music{Title: title, Artist: s.radio.Artist, Playing: s.playing && !s.paused}
 	}
+	if s.showReminder {
+		v.Reminder = &justui.Reminder{Text: s.reminder.Label, At: clockText(s.reminder.At.Local())}
+		s.showReminder = false // it has a page here, not a card
+	}
+	v.Next = d.nextEvent(now, german)
+	d.justSheet(v, now)
 	dish, cooking := recipe.Open()
 	if cooking {
 		step, _ := dish.Now()
 		v.Recipe = &justui.Recipe{Title: dish.Title, Servings: dish.Servings, Ingredients: dish.Ingredients,
 			At: dish.At, Steps: len(dish.Steps), Text: step.Text, Wait: step.Wait}
+		if home.Get().ShoppingList() != "" {
+			v.Recipe.ToList = say("Auf die Einkaufsliste", "To the shopping list")
+			if listed == dish.Title {
+				v.Recipe.ToList = say("Steht auf der Liste ✓", "On the list ✓")
+			}
+		}
 		if slices.ContainsFunc(s.timers, func(t timer.Countdown) bool { return t.Name == stepName(dish) }) {
 			v.Recipe.Wait = 0 // it runs
 		}
@@ -165,7 +192,7 @@ func (d *Display) justScene(s *scene, now time.Time) {
 		}
 	}
 	lux, lit := roomLux()
-	sig := justui.Signals{Now: now, Busy: v.Mood != justui.Resting || s.ring.any() || settings, Speaking: v.Mood == justui.Speaking,
+	sig := justui.Signals{Now: now, Busy: v.Mood != justui.Resting || s.ring.any() || settings || v.Reminder != nil, Speaking: v.Mood == justui.Speaking,
 		Failed: v.Mood == justui.Confused, Night: night && !cooking, Timer: cooking, Muted: s.muted, Offline: v.Unreachable != "",
 		Music: v.Music != nil && v.Music.Playing, Cold: freezing(s.weather.Temp), Dark: lux <= justDark, LightKnown: lit,
 		Near: presence.Present(), Touched: touched, Stroked: stroked}
@@ -312,6 +339,20 @@ func justAlone(s scene) bool {
 		!s.updateActive && !s.streaming && s.call.Phase == phone.Idle
 }
 
+// sameStroke is whether g is the finger that turned the page a moment ago, still going: a vertical swipe
+// comes once per notch, all from where it began.
+func (d *Display) sameStroke(g touch.Gesture) bool {
+	if g.Kind != touch.SwipeUp && g.Kind != touch.SwipeDown {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	from, now := image.Pt(g.X, g.Y), time.Now()
+	same := from == d.just.strokeFrom && now.Sub(d.just.strokeAt) < time.Second
+	d.just.strokeFrom, d.just.strokeAt = from, now
+	return same
+}
+
 // justGesture is a finger on JustAI's page. It reports false when the page is not up.
 func (d *Display) justGesture(g touch.Gesture) bool {
 	d.mu.Lock()
@@ -344,6 +385,25 @@ func (d *Display) justGesture(g touch.Gesture) bool {
 		}
 		return true
 	}
+	page.Touched()
+	if s, open := page.Open(); open && !sheet && idle && s.Kind != "" {
+		if way := map[touch.Kind]string{touch.SwipeLeft: justui.Forward, touch.SwipeUp: justui.Forward,
+			touch.SwipeRight: justui.Backward, touch.SwipeDown: justui.Backward}[g.Kind]; way != "" &&
+			!(g.Kind == touch.SwipeDown && g.Y < topEdge) {
+			if d.sameStroke(g) {
+				return true
+			}
+			switch {
+			case slices.ContainsFunc(zones, func(z justui.Zone) bool { return z.ID == way }):
+				d.justTap(justui.Zone{ID: way}, g.X)
+			case g.Kind == touch.SwipeLeft:
+				turnSheet(1)
+			case g.Kind == touch.SwipeRight:
+				turnSheet(-1)
+			}
+			return true
+		}
+	}
 	switch g.Kind {
 	case touch.Hold:
 		if zone.ID == justui.SetVolume || zone.ID == justui.SetBrightness {
@@ -358,6 +418,8 @@ func (d *Display) justGesture(g touch.Gesture) bool {
 			} else {
 				recipe.Turn(-1)
 			}
+		} else if !sheet && idle && g.Kind == touch.SwipeLeft {
+			d.firstSheet() // from Justy too: that is where a finger going left begins
 		} else if zone.ID == justui.Talk {
 			d.mu.Lock()
 			d.just.stroked = time.Now()
@@ -379,7 +441,27 @@ func (d *Display) justGesture(g touch.Gesture) bool {
 	return true
 }
 
+// listing notes the recipe whose ingredients go on the shopping list, and reports whether they do for the
+// first time.
+func (d *Display) listing(title string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	was := d.just.listed
+	d.just.listed = title
+	return was != title
+}
+
 func (d *Display) justTap(z justui.Zone, x int) {
+	if uid, ok := strings.CutPrefix(z.ID, justui.Tick); ok {
+		if p, open := page.Open(); open && p.Kind == page.List {
+			safe.Go("tick off from the screen", func() {
+				if err := home.Get().CompleteTodo(p.Entity, uid); err != nil {
+					slog.Warn("ticking off failed", "err", err)
+				}
+			})
+		}
+		return
+	}
 	switch z.ID {
 	case justui.Talk:
 		tapStartsTurn()
@@ -398,6 +480,41 @@ func (d *Display) justTap(z justui.Zone, x int) {
 		recipe.Turn(1)
 	case justui.PreviousPage:
 		recipe.Turn(-1)
+	case justui.ReminderDone:
+		safe.Go("reminder from the screen", func() { remind.Get().Stop() })
+	case justui.ReminderLater:
+		if r, up := remind.Get().Showing(); up {
+			safe.Go("reminder from the screen", func() {
+				if !justlink.Get().Later(r.ID, justlink.Snooze) {
+					remind.Get().Stop() // one of the device's own, which cannot wait
+				}
+			})
+		}
+	case justui.OpenAgenda:
+		home.Get().FreshenCalendar()
+		page.Show(page.Page{Kind: page.Agenda})
+	case justui.ClosePage:
+		page.Close()
+	case justui.Forward:
+		page.Turn(1)
+	case justui.Backward:
+		page.Turn(-1)
+	case justui.NextList:
+		if !turnSheet(1) {
+			d.firstSheet()
+		}
+	case justui.ToList:
+		r, ok := recipe.Open()
+		if !ok || !d.listing(r.Title) {
+			break
+		}
+		safe.Go("ingredients from the screen", func() {
+			if _, err := assistant.IngredientsToList(nil); err != nil {
+				slog.Warn("putting the ingredients on the list failed", "err", err)
+				d.listing("")
+			}
+			d.wake()
+		})
 	case justui.CloseRecipe:
 		recipe.Close()
 	case justui.StepTimer:

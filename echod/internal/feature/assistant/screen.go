@@ -3,6 +3,7 @@ package assistant
 import (
 	"errors"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/llm"
 )
@@ -15,7 +16,7 @@ var screen func(page string) bool
 func SetScreen(fn func(page string) bool) { screen = fn }
 
 func screenTools() []tool {
-	if screen == nil {
+	if screen == nil || config.Get().Realtime.JustAI() && onScreen() { // JustAI has pages of its own (show_page)
 		return nil
 	}
 	return []tool{{llm.Tool{Name: "show_on_screen", Description: "Show a page on this device's screen: the weather forecast, the rain map (radar), or the calendar. The forecast and the radar are for this device's own location only.",

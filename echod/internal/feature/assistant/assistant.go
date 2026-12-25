@@ -16,6 +16,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/activity"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/house"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/llm"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/nowtext"
@@ -236,6 +237,7 @@ func spoken(s string) string {
 var readsTheWeb = map[string]bool{
 	"web_search": true, "read_page": true, "calendar": true, "find_radio": true, "weather_elsewhere": true,
 	"now_playing": true, // a station writes its own titles
+	"briefing":    true, // it reads the calendar
 	"read_todo":   true, // a shared list can be written to by anyone in the house, or by a service
 }
 
@@ -253,7 +255,7 @@ var allowedAfterWeb = map[string]bool{
 	"web_search": true, "read_page": true,
 	"list_timers": true, "list_alarms": true, "list_stations": true, "list_callees": true,
 	"find_radio": true, "calendar": true, "weather": true, "weather_elsewhere": true, "read_todo": true,
-	"now_playing": true, "show_recipe": true, "recipe_page": true, // these only show what was asked for
+	"now_playing": true, "show_recipe": true, "recipe_page": true, "house_state": true, "show_page": true, "briefing": true, // these only show what was asked for
 }
 
 // refusedAfterWeb is what the model is told for a tool refused in a turn that has read the web.
@@ -344,7 +346,7 @@ func run(ts []tool, call llm.ToolCall) string {
 // realtimeSpoken is instructions for realtime voice, as the provider in force is.
 func realtimeSpoken(now time.Time) string {
 	if config.Get().Realtime.JustAI() {
-		return instructions(config.Get().Brain, now) + justInstructions + cooking()
+		return instructions(config.Get().Brain, now) + justInstructions + house.Prompt() + reminding() + listsPrompt() + cooking()
 	}
 	return instructions(config.Get().Brain, now) + realtimeInstructions
 }

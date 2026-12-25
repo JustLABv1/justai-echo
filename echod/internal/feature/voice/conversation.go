@@ -118,6 +118,7 @@ const (
 	evWakeDropped                     // wake word audio could not be sent (queue full or subscription changed); text is the turn's id
 	evSTTStart                        // Home Assistant moved the run on to speech-to-text, after any wake check passed (#954)
 	evChimeFallback                   // held wake sound waited long enough for Voice Support; play it now (#954)
+	evAsk                             // the device asks the assistant something itself (event.text)
 )
 
 type event struct {
@@ -829,6 +830,11 @@ func (c *conversation) turnEvent(e event) {
 	switch e.kind {
 	case evScored:
 		c.scored(e.slot, e.peak, e.at)
+
+	case evAsk:
+		if !c.ask(e.text) {
+			slog.Info("not asked: a turn is open, or JustAI cannot answer now")
+		}
 
 	case evStart:
 		// A turn that could not open (no pipeline, the microphones on a camera call) leaves no answer

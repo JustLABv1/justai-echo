@@ -85,7 +85,10 @@ var (
 
 // Lib is the device's library, built on first use.
 func Lib() *Library {
-	once.Do(func() { lib = NewLibrary(layout.ModelDir) })
+	once.Do(func() {
+		placeJusty(layout.ModelDir)
+		lib = NewLibrary(layout.ModelDir)
+	})
 	return lib
 }
 

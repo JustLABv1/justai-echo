@@ -1,0 +1,17 @@
+hey_justy.tflite, the wake word "Hey Justy"
+
+Copyright (c) 2026 JustLAB. Licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+International license (CC BY-NC-SA 4.0), https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+This file alone is under that license, not the program around it. It is not for commercial use because some
+of what it was trained on is not. To use this program commercially, leave the file out or train another one.
+
+Trained with microWakeWord (Apache-2.0), https://github.com/kahrendt/microWakeWord, on
+
+- speech made with Piper, https://github.com/rhasspy/piper, and its voices thorsten, thorsten_emotional and
+  kerstin (CC0), mls (CC BY 4.0, OpenSLR 94), libritts_r (CC BY 4.0, OpenSLR 141), eva_k and karlsson
+  (M-AILABS speech dataset) and pavoque (CC BY-NC-SA 4.0, https://github.com/marytts/pavoque-data)
+- the microWakeWord negative datasets by Kevin Ahrendt (CC BY-NC 4.0),
+  https://huggingface.co/datasets/kahrendt/microwakeword
+- German speech from FLEURS (CC BY 4.0), https://huggingface.co/datasets/google/fleurs
+- rooms and noises from the RIRS and NOISES corpus (Apache-2.0, OpenSLR 28)

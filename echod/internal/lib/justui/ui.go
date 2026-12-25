@@ -67,6 +67,10 @@ type View struct {
 	Timers      []Timer
 	Music       *Music
 	Recipe      *Recipe
+	Reminder    *Reminder
+	List        *List
+	Agenda      *Agenda
+	Next        string // the next appointment, "14:30  Zahnarzt"
 	Ring        *Ring
 	Settings    *Settings
 	Volume      float64 // shown for a moment as it changes
@@ -227,8 +231,14 @@ func (u *UI) Draw(dst *image.RGBA, v View) []Zone {
 			u.ringPage(v)
 		case v.Settings != nil:
 			u.settingsPage(v)
+		case v.reminding():
+			u.reminderPage(v)
 		case v.cooking():
 			u.recipePage(v)
+		case v.listing():
+			u.listPage(v)
+		case v.planning():
+			u.agendaPage(v)
 		case v.Mood.home():
 			u.homePage(v)
 		default:
@@ -275,6 +285,16 @@ func (v View) pageKey() string {
 		k.Said = math.Round(v.Said*200) / 200
 	}
 	music, ring, settings, recipe := Music{}, Ring{}, Settings{}, Recipe{}
+	pages := ""
+	if v.Reminder != nil {
+		pages += fmt.Sprint("reminder", *v.Reminder)
+	}
+	if v.List != nil {
+		pages += fmt.Sprint("list", *v.List)
+	}
+	if v.Agenda != nil {
+		pages += fmt.Sprint("agenda", *v.Agenda)
+	}
 	if v.Recipe != nil {
 		recipe = *v.Recipe
 	}
@@ -291,14 +311,14 @@ func (v View) pageKey() string {
 		settings = *v.Settings
 	}
 	return fmt.Sprint(k.Now, k.German, k.Figure, k.Clock, v.Now.Format("2006-01-02"), k.Night, k.Mood, "|", k.Heard, "|", k.Reply, k.Said, "|", k.Failed, "|",
-		k.Muted, k.Weather, k.Alarm, timers, music, v.Recipe != nil, recipe, v.Ring != nil, ring, v.Settings != nil, settings, k.Volume, k.ShowVolume, k.Unreachable, k.Greets)
+		k.Muted, k.Weather, k.Alarm, timers, music, v.Recipe != nil, recipe, v.Ring != nil, ring, v.Settings != nil, settings, k.Volume, k.ShowVolume, k.Unreachable, k.Greets, pages, k.Next)
 }
 
 // place is where the figure belongs and how large it is.
 func (u *UI) place(v View) (p point, size float64) {
 	w, h := float64(u.w), float64(u.h)
 	switch {
-	case v.cooking():
+	case v.cooking() || v.reminding() || v.listing() || v.planning():
 		return point{w - float64(u.s(172)), h * 0.44}, float64(u.s(250))
 	case v.Mood.home():
 		return point{w * 0.785, h * 0.49}, h * 0.42
@@ -370,11 +390,14 @@ var (
 	months   = [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}
 )
 
-func (v View) date() string {
-	if v.German {
-		return fmt.Sprintf("%s, %d. %s", weekdays[v.Now.Weekday()], v.Now.Day(), months[v.Now.Month()-1])
+func (v View) date() string { return Date(v.Now, v.German) }
+
+// Date is a day as it is written out.
+func Date(t time.Time, german bool) string {
+	if german {
+		return fmt.Sprintf("%s, %d. %s", weekdays[t.Weekday()], t.Day(), months[t.Month()-1])
 	}
-	return v.Now.Format("Monday, January 2")
+	return t.Format("Monday, January 2")
 }
 
 func (u *UI) homePage(v View) {
@@ -399,8 +422,18 @@ func (u *UI) homePage(v View) {
 		text(u.page, u.face(regular, 32), v.Unreachable, x, middle+u.s(190), 0, red)
 	case v.Muted:
 		text(u.page, u.face(regular, 32), v.say("Mikrofon ist aus", "Microphone is off"), x, middle+u.s(190), 0, red)
-	case v.Alarm != "":
-		text(u.page, u.face(regular, 32), v.say("Wecker ", "Alarm ")+v.Alarm, x, middle+u.s(190), 0, second)
+	default:
+		// The next appointment and the next alarm, one under the other where there is room.
+		f, w, y := u.face(regular, 32), u.w*785/1000-int(float64(u.h)*0.21)-x-u.s(24), middle+u.s(190)
+		if v.Next != "" {
+			line := clip(f, v.Next, w)
+			text(u.page, f, line, x, y, 0, second)
+			u.zones = append(u.zones, Zone{image.Rect(x-u.s(20), y-u.s(44), x+width(f, line)+u.s(20), y+u.s(20)), OpenAgenda})
+			y += u.s(48)
+		}
+		if v.Alarm != "" && y+u.s(16) < u.h-u.s(112) {
+			text(u.page, f, v.say("Wecker ", "Alarm ")+v.Alarm, x, y, 0, second)
+		}
 	}
 	u.chips(v, x, u.h-u.s(112))
 	to, size := u.place(v)

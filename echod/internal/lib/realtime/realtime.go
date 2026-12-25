@@ -314,6 +314,22 @@ func (s *Session) Note(text string) error {
 	return nil
 }
 
+// Ask puts a question nobody spoke, and asks for its answer.
+func (s *Session) Ask(text string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	msgs := s.codec.note(text)
+	if o, ok := s.codec.(openAI); ok && o.justAI {
+		msgs = []any{map[string]any{"type": "justai.ask", "text": text}}
+	}
+	for _, m := range append(msgs, s.codec.goOn()...) {
+		if err := s.writeLocked(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Continue has the model go on, its calls answered.
 func (s *Session) Continue() error {
 	for _, m := range s.codec.goOn() {

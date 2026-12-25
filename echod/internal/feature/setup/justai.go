@@ -13,6 +13,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/firmware"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/notify"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/justai"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/safe"
@@ -21,44 +22,96 @@ import (
 
 func init() { saves["justai"] = saveJustAI }
 
-// justAIThreshold is the least a wake word has to score once JustAI answers, for a slot still at the
-// default: fewer conversations taken for it, at the cost of saying it a little more clearly.
-const justAIThreshold = 0.90
-
 // justAIWords are the card's words, here and not in lib/locale, whose catalogs are upstream's and have to
 // be whole in every language.
 var justAIWords = map[string]map[string]string{
 	"en": {
-		"off":       "Not connected",
-		"on":        "Connected",
-		"intro":     "JustAI answers what you say after the wake word. Everything else about the device is set in JustAI, under Profile, Voice devices.",
-		"address":   "Address of your JustAI",
-		"connect":   "Connect",
-		"code":      "Enter this code in JustAI under Profile, Voice devices:",
-		"cancel":    "Cancel",
-		"to":        "Connected to %s.",
-		"leave":     "Disconnect",
-		"bad":       "that is not an address like justai.example.com",
-		"no_answer": "JustAI does not answer there: %s",
-		"expired":   "The code has expired. Connect again for a new one.",
-		"not_saved": "could not save it: %s",
-		"done":      "JustAI is connected.",
+		"off":                 "Not connected",
+		"on":                  "Connected",
+		"intro":               "JustAI answers what you say after the wake word. Everything else about the device is set in JustAI, under Profile, Voice devices.",
+		"address":             "Address of your JustAI",
+		"connect":             "Connect",
+		"code":                "Enter this code in JustAI under Profile, Voice devices:",
+		"cancel":              "Cancel",
+		"to":                  "Connected to %s.",
+		"leave":               "Disconnect",
+		"bad":                 "that is not an address like justai.example.com",
+		"no_answer":           "JustAI does not answer there: %s",
+		"expired":             "The code has expired. Connect again for a new one.",
+		"not_saved":           "could not save it: %s",
+		"done":                "JustAI is connected.",
+		"day":                 "Look at the day",
+		"day_intro":           "Say \"good morning\" and JustAI tells you the weather, your appointments, reminders and the news.",
+		"day_after":           "Say it by itself after the first alarm of the morning",
+		"day_news":            "With news",
+		"day_asked":           "When asked",
+		"day_alarm":           "After the alarm",
+		"house":               "Your home",
+		"house_intro":         "Lights, blinds, heating and more by voice, over Home Assistant. What is allowed is chosen here and cannot be changed by voice.",
+		"house_no_ha":         "This device is not signed in to Home Assistant yet. You do that on the Network tab.",
+		"house_may":           "Allowed by voice",
+		"house_careful":       "Only if you want it",
+		"house_careful_note":  "Anyone in the room can say these, or call them through a window. Locking doors and closing gates always works.",
+		"house_light":         "Lights",
+		"house_switch":        "Switches and sockets",
+		"house_cover":         "Blinds and shutters",
+		"house_climate":       "Heating and air conditioning",
+		"house_fan":           "Fans and air cleaners",
+		"house_media":         "TVs and speakers",
+		"house_vacuum":        "Vacuum and mower",
+		"house_scene":         "Scenes",
+		"house_script":        "Scripts and buttons",
+		"house_security":      "Unlock doors, open garage and gates, turn off the alarm",
+		"house_room":          "This device is in",
+		"house_room_auto":     "the room it has in Home Assistant",
+		"house_never":         "Leave alone (%d)",
+		"house_never_note":    "Voice never controls or names what is ticked here, for example a feeder or the router.",
+		"house_with_doors":    "Allowed, doors too",
+		"house_without_doors": "Allowed, except doors",
 	},
 	"de": {
-		"off":       "Nicht verbunden",
-		"on":        "Verbunden",
-		"intro":     "JustAI beantwortet, was du nach dem Aktivierungswort sagst. Alles Weitere stellst du in JustAI unter Profil, Sprachgeräte ein.",
-		"address":   "Adresse deines JustAI",
-		"connect":   "Verbinden",
-		"code":      "Gib diesen Code in JustAI unter Profil, Sprachgeräte ein:",
-		"cancel":    "Abbrechen",
-		"to":        "Verbunden mit %s.",
-		"leave":     "Trennen",
-		"bad":       "das ist keine Adresse wie justai.example.com",
-		"no_answer": "JustAI antwortet dort nicht: %s",
-		"expired":   "Der Code ist abgelaufen. Verbinde erneut, um einen neuen zu bekommen.",
-		"not_saved": "konnte nicht gespeichert werden: %s",
-		"done":      "JustAI ist verbunden.",
+		"off":                 "Nicht verbunden",
+		"on":                  "Verbunden",
+		"intro":               "JustAI beantwortet, was du nach dem Aktivierungswort sagst. Alles Weitere stellst du in JustAI unter Profil, Sprachgeräte ein.",
+		"address":             "Adresse deines JustAI",
+		"connect":             "Verbinden",
+		"code":                "Gib diesen Code in JustAI unter Profil, Sprachgeräte ein:",
+		"cancel":              "Abbrechen",
+		"to":                  "Verbunden mit %s.",
+		"leave":               "Trennen",
+		"bad":                 "das ist keine Adresse wie justai.example.com",
+		"no_answer":           "JustAI antwortet dort nicht: %s",
+		"expired":             "Der Code ist abgelaufen. Verbinde erneut, um einen neuen zu bekommen.",
+		"not_saved":           "konnte nicht gespeichert werden: %s",
+		"done":                "JustAI ist verbunden.",
+		"day":                 "Überblick am Morgen",
+		"day_intro":           "Sag „Guten Morgen“, und JustAI erzählt dir Wetter, Termine, Erinnerungen und Nachrichten.",
+		"day_after":           "Von selbst nach dem ersten Wecker am Morgen",
+		"day_news":            "Mit Nachrichten",
+		"day_asked":           "Auf Nachfrage",
+		"day_alarm":           "Nach dem Wecker",
+		"house":               "Dein Zuhause",
+		"house_intro":         "Licht, Rollläden, Heizung und mehr per Sprache, über Home Assistant. Was erlaubt ist, legst du hier fest. Per Sprache lässt es sich nicht ändern.",
+		"house_no_ha":         "Dieses Gerät ist noch nicht bei Home Assistant angemeldet. Das machst du unter Netzwerk.",
+		"house_may":           "Per Sprache erlaubt",
+		"house_careful":       "Nur, wenn du es willst",
+		"house_careful_note":  "Das kann jede Person im Raum sagen oder durchs Fenster rufen. Türen abschließen und Tore schließen geht immer.",
+		"house_light":         "Lichter",
+		"house_switch":        "Schalter und Steckdosen",
+		"house_cover":         "Rollläden und Jalousien",
+		"house_climate":       "Heizung und Klimaanlage",
+		"house_fan":           "Ventilatoren und Luftreiniger",
+		"house_media":         "Fernseher und Lautsprecher",
+		"house_vacuum":        "Saug- und Mähroboter",
+		"house_scene":         "Szenen",
+		"house_script":        "Skripte und Tasten",
+		"house_security":      "Türen aufschließen, Garage und Tore öffnen, Alarm ausschalten",
+		"house_room":          "Dieses Gerät steht in",
+		"house_room_auto":     "dem Raum aus Home Assistant",
+		"house_never":         "Nicht anfassen (%d)",
+		"house_never_note":    "Was hier angehakt ist, steuert und nennt die Sprache nie, zum Beispiel der Kühlschrank oder der Router.",
+		"house_with_doors":    "Erlaubt, auch Türen",
+		"house_without_doors": "Erlaubt, außer Türen",
 	},
 }
 
@@ -196,12 +249,6 @@ func keepJustAI(server, token string) error {
 	if update.Published() && !firmware.Get().AutoInstall() {
 		firmware.Get().SetAutoInstall(true)
 	}
-	for i, word := range config.Get().Wake.Words {
-		if word.Threshold == config.DefaultThreshold {
-			if err := config.Set().Wake(i).Threshold(justAIThreshold); err != nil {
-				return err
-			}
-		}
-	}
+	voice.FitThresholds()
 	return nil
 }

@@ -13,6 +13,7 @@ type Recipe struct {
 	Ingredients     []string
 	At, Steps       int
 	Text            string
+	ToList          string        // what the button that puts the ingredients on the shopping list says, "" for none
 	Wait            time.Duration // how long the step takes, when a timer is offered for it
 }
 
@@ -22,6 +23,7 @@ const (
 	PreviousPage = "previous"
 	CloseRecipe  = "close-recipe"
 	StepTimer    = "step-timer"
+	ToList       = "to-list"
 )
 
 // cooking is whether the recipe has the screen: also while somebody talks to him, as their eyes are on it,
@@ -87,6 +89,9 @@ func (u *UI) recipePage(v View) {
 	}
 	if r.Wait > 0 {
 		button(x+u.s(282), u.w-u.s(64)-u.s(352), v.say("Timer ", "Timer ")+v.long(r.Wait), panel, StepTimer)
+	}
+	if r.At == 0 && r.ToList != "" {
+		button(x, u.w-u.s(64)-u.s(352), r.ToList, panel, ToList)
 	}
 	next, id := v.say("Weiter ›", "Next ›"), NextPage
 	switch r.At {

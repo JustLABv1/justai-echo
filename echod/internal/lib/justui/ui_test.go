@@ -63,7 +63,7 @@ func views() map[string]View {
 			v.Settings = &Settings{Volume: 0.55, Brightness: 0.75, Microphone: true, WakeWord: "Hey Justy", WiFi: "Zuhause",
 				JustAI: "justai.example.com", Near: true, HasNear: true, Version: "v1.0.0"}
 		}),
-		"17-zutaten": with(func(v *View) { v.Recipe = dish(0) }),
+		"17-zutaten": with(func(v *View) { v.Recipe = dish(0); v.Recipe.ToList = "Auf die Einkaufsliste" }),
 		"18-schritt": with(func(v *View) { v.Recipe = dish(3) }),
 		"19-schritt-hoert": with(func(v *View) {
 			v.Recipe, v.Mood, v.Level = dish(3), Listening, 0.6
@@ -85,6 +85,21 @@ func views() map[string]View {
 		}),
 		"22-update": with(func(v *View) {
 			v.Settings = &Settings{WakeWord: "Alexa", WiFi: "Zuhause", JustAI: "justai.example.com", Version: "v1.0.0", Update: "v1.1.0"}
+		}),
+		"23-termin":     with(func(v *View) { v.Next, v.Alarm, v.Weather = "14:30  Zahnarzt", "06:30", "8°" }),
+		"24-erinnerung": with(func(v *View) { v.Reminder = &Reminder{Text: "Die Wäsche aus der Maschine nehmen", At: "18:30"} }),
+		"25-liste": with(func(v *View) {
+			v.List = &List{Title: "Einkaufsliste", Lists: 3, Read: true, Items: []Item{{"1", "2 Liter Milch"}, {"2", "Butter"}, {"3", "Eier"},
+				{"4", "250 g Mehl"}, {"5", "Kaffee, ganze Bohnen, den dunklen aus dem Regal ganz hinten links"}, {"6", "Äpfel"}, {"7", "Brot"}, {"8", "Zahnpasta"}}}
+		}),
+		"26-liste-leer": with(func(v *View) { v.List = &List{Title: "Einkaufsliste", Read: true} }),
+		"27-termine": with(func(v *View) {
+			v.Agenda = &Agenda{Read: true, Days: []Day{
+				{"Heute", []Event{{"09:00", "Zahnarzt", true}, {"14:30", "Elterngespräch", false}, {"19:00", "Kino mit Freunden in der Stadt, danach essen gehen", false}}},
+				{"Morgen", []Event{{"ganztägig", "Geburtstag Oma", false}}},
+				{"Freitag, 13. März", []Event{{"18:00", "Sport", false}}},
+				{"Samstag, 14. März", []Event{{"10:00", "Markt", false}, {"12:00", "Mittagessen", false}}},
+			}}
 		}),
 		"16-lautstaerke": with(func(v *View) { v.ShowVolume, v.Volume = true, 0.4 }),
 	}
@@ -143,10 +158,13 @@ func TestZones(t *testing.T) {
 		{"01-ruhe", 1000, 400, Talk}, {"01-ruhe", 200, 400, ""}, {"07-antwortet", 700, 400, Stop},
 		{"13-klingelt", 640, 620, Stop}, {"13-klingelt", 20, 20, Stop}, {"14-wecker", 300, 620, Snooze},
 		{"14-wecker", 900, 620, Stop}, {"15-einstellungen", 800, 180, SetVolume}, {"15-einstellungen", 1100, 70, Close}, {"15-einstellungen", 800, 760, ""}, {"22-update", 800, 740, SetUpdate},
-		{"17-zutaten", 1050, 710, NextPage}, {"17-zutaten", 180, 710, ""}, {"17-zutaten", 1110, 70, CloseRecipe}, {"17-zutaten", 1108, 350, Talk},
+		{"17-zutaten", 1050, 710, NextPage}, {"17-zutaten", 180, 710, ToList}, {"17-zutaten", 1110, 70, CloseRecipe}, {"17-zutaten", 1108, 350, Talk},
 		{"18-schritt", 180, 710, PreviousPage}, {"18-schritt", 600, 710, StepTimer}, {"18-schritt", 1050, 710, NextPage},
 		{"19-schritt-hoert", 1108, 350, Stop}, {"19-schritt-hoert", 600, 710, ""}, {"19-schritt-hoert", 1050, 710, NextPage},
 		{"20-letzter", 1050, 710, CloseRecipe},
+		{"23-termin", 200, 580, OpenAgenda}, {"24-erinnerung", 300, 690, ReminderLater}, {"24-erinnerung", 900, 690, ReminderDone},
+		{"25-liste", 300, 300, Tick + "2"}, {"25-liste", 200, 70, NextList}, {"25-liste", 1160, 710, Forward}, {"25-liste", 1050, 710, ""},
+		{"25-liste", 1110, 70, ClosePage}, {"26-liste-leer", 200, 70, ""}, {"27-termine", 1108, 350, Talk},
 	} {
 		if got := at(c.page, c.x, c.y); got != c.want {
 			t.Errorf("%s at %d,%d: %q, want %q", c.page, c.x, c.y, got, c.want)

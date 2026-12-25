@@ -174,3 +174,47 @@ func TestJustAIEndPause(t *testing.T) {
 		t.Errorf("the device's own setting is not kept: %d", q)
 	}
 }
+
+func TestJustAIIsAskedByTheDevice(t *testing.T) {
+	g := newRTRig(t)
+	useJustAI(t)
+	s := &askedSession{fakeSession: newFakeSession(), asked: make(chan string, 1)}
+	g.r.dial = func(context.Context, realtime.Config) (rtSession, error) { return s, nil }
+	_ = g.r.startWith(-1, nil, "Wie sieht mein Tag aus?")
+	select {
+	case q := <-s.asked:
+		if q != "Wie sieht mein Tag aus?" {
+			t.Error(q)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("nothing was asked")
+	}
+	if s.ended != 0 || s.audio != 0 {
+		t.Error("speech was sent with it")
+	}
+	_ = g.r.Stop()
+}
+
+type askedSession struct {
+	*fakeSession
+	asked chan string
+}
+
+func (s *askedSession) Ask(q string) error { s.asked <- q; return nil }
+
+func TestJustAIThresholds(t *testing.T) {
+	useJustAI(t)
+	_ = config.Set().Wake(0).Threshold(config.DefaultThreshold)
+	for _, c := range []struct {
+		id   string
+		want float64
+	}{{"alexa", 0.90}, {"hey_justy", 0.80}, {"alexa", 0.90}} {
+		if fitThreshold(0, c.id); config.Get().Wake.Slot(0).Threshold != c.want {
+			t.Errorf("%s at %v", c.id, config.Get().Wake.Slot(0).Threshold)
+		}
+	}
+	_ = config.Set().Wake(0).Threshold(0.7)
+	if fitThreshold(0, "hey_justy"); config.Get().Wake.Slot(0).Threshold != 0.7 {
+		t.Error("somebody's own setting was changed")
+	}
+}

@@ -258,7 +258,10 @@ func (r *rtBackend) generation() int {
 func (r *rtBackend) startFrom(gen int) error { return r.startWoken(gen, nil) }
 
 // startWoken is startFrom with the wake word that opened the turn, for JustAI to check, or none.
-func (r *rtBackend) startWoken(gen int, wake *wakeCheck) error {
+func (r *rtBackend) startWoken(gen int, wake *wakeCheck) error { return r.startWith(gen, wake, "") }
+
+// startWith is startWoken, or a turn that asks ask, with nobody listened to.
+func (r *rtBackend) startWith(gen int, wake *wakeCheck, ask string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if gen >= 0 && gen != r.gen {
@@ -269,7 +272,7 @@ func (r *rtBackend) startWoken(gen int, wake *wakeCheck) error {
 	r.gen++
 	r.preroll, r.ended = r.preroll[:0], false
 	opening := r.gen
-	safe.Go("realtime open", func() { r.open(opening, wake) })
+	safe.Go("realtime open", func() { r.open(opening, wake, ask) })
 	return nil
 }
 
@@ -300,7 +303,7 @@ func (r *rtBackend) resume(gen int) error {
 }
 
 // open dials turn gen's session, gathering its tools first, and holds it to the turn's time.
-func (r *rtBackend) open(gen int, wake *wakeCheck) {
+func (r *rtBackend) open(gen int, wake *wakeCheck, ask string) {
 	rc := config.Get().Realtime
 	ctx := context.Background()
 	var gate ToolGate
@@ -384,7 +387,9 @@ func (r *rtBackend) open(gen int, wake *wakeCheck) {
 	if len(pre) > 0 {
 		_ = sess.Audio(pre)
 	}
-	if ended {
+	if a, ok := sess.(interface{ Ask(string) error }); ok && ask != "" {
+		_ = a.Ask(ask)
+	} else if ended {
 		_ = sess.EndOfSpeech()
 	}
 	t.send.Unlock()
